@@ -28,6 +28,8 @@ Prérequis : Python 3.
 
 Pour chaque génération, l'appli place des points de passage en cercle ou en triangle dans plusieurs directions, demande l'itinéraire à BRouter, retire les culs-de-sac, recalibre la taille jusqu'à la bonne distance, puis garde les 3 meilleures boucles différentes.
 
+Prochaines améliorations : voir [ROADMAP.md](ROADMAP.md).
+
 Services externes utilisés par la page : fonds de carte IGN et OpenStreetMap, recherche d'adresse IGN (Géoplateforme).
 
 Données cartographiques © OpenStreetMap contributors (ODbL). Routage : [BRouter](https://github.com/abrensch/brouter).
