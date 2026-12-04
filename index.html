@@ -1,0 +1,766 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ma Boucle</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+  :root {
+    --bg: #f6f5f1; --panel: #ffffff; --ink: #1d2b24; --muted: #6b7570;
+    --line: #e3e1da; --accent: #2d6a4f; --accent-ink: #ffffff; --soft: #eaf2ed;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #121614; --panel: #1a201d; --ink: #e8ece9; --muted: #95a19a;
+      --line: #2c3530; --accent: #52b788; --accent-ink: #0d1f16; --soft: #1f2d26;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg); color: var(--ink);
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    display: flex;
+  }
+  #panel {
+    width: 390px; flex: none; height: 100%; overflow-y: auto;
+    background: var(--panel); border-right: 1px solid var(--line);
+    display: flex; flex-direction: column;
+  }
+  #map { flex: 1; height: 100%; }
+  header { padding: 18px 20px 6px; }
+  h1 { margin: 0; font-size: 22px; letter-spacing: -.02em; }
+  header p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+  section { padding: 12px 20px; }
+  label { display: block; font-size: 12px; font-weight: 600; color: var(--muted);
+          text-transform: uppercase; letter-spacing: .04em; margin: 12px 0 6px; }
+  input[type=text], input[type=number] {
+    width: 100%; padding: 9px 11px; border: 1px solid var(--line); border-radius: 9px;
+    background: var(--bg); color: var(--ink); font: inherit;
+  }
+  input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .search { position: relative; display: flex; gap: 6px; }
+  .search button { flex: none; width: 42px; }
+  #sugg { position: absolute; z-index: 1000; top: 100%; left: 0; right: 48px; margin: 4px 0 0;
+          padding: 4px; list-style: none; background: var(--panel); border: 1px solid var(--line);
+          border-radius: 9px; box-shadow: 0 8px 24px rgba(0,0,0,.15); }
+  #sugg:empty { display: none; }
+  #sugg li { padding: 7px 9px; border-radius: 6px; cursor: pointer; font-size: 14px; }
+  #sugg li:hover, #sugg li.on { background: var(--soft); }
+  button { font: inherit; cursor: pointer; border: 1px solid var(--line); background: var(--bg);
+           color: var(--ink); border-radius: 9px; padding: 8px 10px; }
+  button:disabled { opacity: .5; cursor: default; }
+  .primary { width: 100%; margin-top: 16px; padding: 12px; font-weight: 700; border: 0;
+             background: var(--accent); color: var(--accent-ink); }
+  .range { display: flex; align-items: center; gap: 10px; }
+  .range input { flex: 1; accent-color: var(--accent); }
+  .range output { width: 64px; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; border: 1px solid var(--line);
+         border-radius: 9px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; background: transparent; padding: 9px 4px; }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button.on { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  .seg.two { grid-template-columns: 1fr 1fr; }
+  .hint { margin-top: 8px; font-size: 13px; color: var(--muted); }
+  .group { margin: 14px 0 8px; font-weight: 700; }
+  .use { padding: 3px 8px; font-size: 12px; margin-left: 4px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  #status { margin-top: 10px; font-size: 13px; color: var(--muted); min-height: 1.4em; }
+  #status.err { color: #c0392b; }
+  .bar { height: 4px; background: var(--line); border-radius: 2px; overflow: hidden; margin-top: 6px; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+  .card { border: 1px solid var(--line); border-radius: 12px; padding: 11px 13px; margin-bottom: 8px;
+          cursor: pointer; display: grid; grid-template-columns: 14px 1fr; gap: 4px 10px; align-items: center; }
+  .card.on { border-color: var(--c); box-shadow: 0 0 0 1px var(--c) inset; }
+  .card .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--c); }
+  .card .t { font-weight: 700; }
+  .card .s { grid-column: 2; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  #profileBox .ph { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+  #profileBox .ph span { font-weight: 700; }
+  #profile { width: 100%; height: 150px; display: block; touch-action: none; }
+  footer { margin-top: auto; padding: 12px 20px; font-size: 11px; color: var(--muted); }
+  .km { background: var(--panel); color: var(--ink); border: 2px solid var(--c); border-radius: 50%;
+        font: 700 10px/16px system-ui; text-align: center; width: 20px !important; height: 20px !important; }
+  @media (max-width: 760px) {
+    body { flex-direction: column-reverse; }
+    #map { height: 52vh; flex: none; }
+    #panel { width: 100%; height: auto; flex: 1; border-right: 0; border-top: 1px solid var(--line); }
+  }
+</style>
+</head>
+<body>
+<aside id="panel">
+  <header>
+    <h1>Ma Boucle</h1>
+    <p>3 boucles de course à pied autour de ton point de départ</p>
+  </header>
+
+  <section>
+    <label for="q">Départ</label>
+    <div class="search">
+      <input id="q" type="text" placeholder="Adresse, lieu… ou clique sur la carte" autocomplete="off">
+      <button id="locate" title="Utiliser ma position">◎</button>
+      <ul id="sugg"></ul>
+    </div>
+
+    <label>Mode</label>
+    <div class="seg two" id="mode">
+      <button data-v="libre" class="on">Libre</button>
+      <button data-v="backyard">Backyard</button>
+    </div>
+    <div id="byInfo" class="hint" hidden>Une boucle de 6,706 km, à refaire au départ de chaque heure.</div>
+
+    <div id="distBox">
+    <label for="dist">Distance</label>
+    <div class="range">
+      <input type="range" id="dist" min="2" max="42" step="0.5" value="10">
+      <output id="distOut">10 km</output>
+    </div>
+    </div>
+
+    <label>Terrain</label>
+    <div class="seg" id="surface">
+      <button data-v="road">Route</button>
+      <button data-v="all" class="on">Mixte</button>
+      <button data-v="trail">Trail</button>
+    </div>
+
+    <div class="grid2">
+      <div><label for="dplus">D+ visé (m)</label><input id="dplus" type="number" min="0" step="10" placeholder="libre"></div>
+      <div><label for="pace">Allure (min/km)</label><input id="pace" type="text" value="6:00"></div>
+    </div>
+
+    <button id="go" class="primary" disabled>Choisis un départ</button>
+    <div id="status"></div>
+    <div class="bar" hidden><i></i></div>
+  </section>
+
+  <section id="results"></section>
+
+  <section id="profileBox" hidden>
+    <div class="ph"><span>Profil altimétrique</span><button id="gpx">⬇ GPX</button></div>
+    <svg id="profile"></svg>
+  </section>
+
+  <footer>Routage <a href="https://brouter.de" target="_blank">BRouter</a> · Altitude SRTM ·
+    Carte © IGN · Données © OpenStreetMap contributors</footer>
+</aside>
+<main id="map"></main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+/* ---------------- Réglages ---------------- */
+const BROUTER = "http://127.0.0.1:17777/brouter";   // BRouter local, lancé par serveur.py
+const PROFILES = { road: "course-route", all: "course-mixte", trail: "course-trail" };
+const COLORS = ["#e4572e", "#2e86ab", "#8e44ad", "#b8860b", "#c2185b", "#00796b"];
+const CONCURRENCY = 4;      // requêtes simultanées vers BRouter
+const MAX_ITER = 3;         // passes de calibrage de la distance par direction
+// Backyard : 100 miles / 24 h = 6,706 km par heure. 2 % max ; au-delà (jusqu'à 6 %) la boucle est signalée.
+const BACKYARD = { dist: 6706, iter: 5, tol: 0.01, maxErr: 0.02, fallbackErr: 0.06 };
+const TORTUOSITY = 1.3;     // réseau réel ≈ 1,3 × la forme géométrique
+
+const $ = (s) => document.querySelector(s);
+const store = {
+  get(k) { try { return JSON.parse(localStorage.getItem("maboucle." + k)); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem("maboucle." + k, JSON.stringify(v)); } catch {} },
+};
+
+/* ---------------- Carte ---------------- */
+const wmts = (layer, fmt = "image/png") =>
+  `https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=${layer}` +
+  `&STYLE=normal&TILEMATRIXSET=PM&FORMAT=${fmt}&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}`;
+const layers = {
+  "Plan IGN": L.tileLayer(wmts("GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2"), { maxZoom: 19, maxNativeZoom: 18, attribution: "© IGN" }),
+  "OpenStreetMap": L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }),
+  "Satellite IGN": L.tileLayer(wmts("ORTHOIMAGERY.ORTHOPHOTOS", "image/jpeg"), { maxZoom: 19, attribution: "© IGN" }),
+};
+const map = L.map("map").setView([46.6, 2.4], 6);
+const savedLayer = store.get("layer");
+(layers[savedLayer] || layers["Plan IGN"]).addTo(map);
+L.control.layers(layers).addTo(map);
+map.on("baselayerchange", (e) => store.set("layer", e.name));
+
+let start = null, startMarker = null;
+let routes = [], selected = -1, routeLayers = [], kmLayer = L.layerGroup().addTo(map), hoverDot = null;
+let abortCtl = null, altMarker = null;
+
+map.on("click", (e) => setStart(e.latlng.lat, e.latlng.lng));
+
+function setStart(lat, lon, label) {
+  if (abortCtl) { abortCtl.abort(); progress(null); status(""); }
+  start = [lat, lon];
+  if (!startMarker) {
+    startMarker = L.marker(start, { draggable: true, title: "Départ" }).addTo(map);
+    startMarker.on("dragend", () => { const p = startMarker.getLatLng(); setStart(p.lat, p.lng); });
+  } else startMarker.setLatLng(start);
+  const go = $("#go"); go.disabled = false; go.textContent = "Générer 3 boucles";
+  if (label) $("#q").value = label; else reverseGeocode(lat, lon);
+  store.set("start", { lat, lon, label: label || null });
+}
+
+/* ---------------- Géocodage IGN ---------------- */
+const GEO = "https://data.geopf.fr/geocodage";
+let suggTimer = null, suggItems = [], suggActive = -1;
+$("#q").addEventListener("input", (e) => {
+  clearTimeout(suggTimer);
+  const q = e.target.value.trim();
+  if (q.length < 3) { renderSugg([]); return; }
+  suggTimer = setTimeout(async () => {
+    const c = map.getCenter();
+    const near = map.getZoom() > 8 ? `&lat=${c.lat}&lon=${c.lng}` : "";
+    try {
+      const r = await fetch(`${GEO}/search/?q=${encodeURIComponent(q)}&autocomplete=1&limit=6&index=address,poi${near}`);
+      const j = await r.json();
+      renderSugg(j.features.map((f) => ({
+        label: f.properties.label || [].concat(f.properties.name || [])[0] || "Lieu",
+        lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0],
+      })));
+    } catch { renderSugg([]); }
+  }, 250);
+});
+$("#q").addEventListener("keydown", (e) => {
+  if (!suggItems.length) return;
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    suggActive = (suggActive + (e.key === "ArrowDown" ? 1 : -1) + suggItems.length) % suggItems.length;
+    renderSugg(suggItems);
+  } else if (e.key === "Enter") { e.preventDefault(); pickSugg(Math.max(suggActive, 0)); }
+  else if (e.key === "Escape") renderSugg([]);
+});
+document.addEventListener("click", (e) => { if (!e.target.closest(".search")) renderSugg([]); });
+function renderSugg(items) {
+  if (items !== suggItems) suggActive = -1;
+  suggItems = items;
+  $("#sugg").innerHTML = items.map((it, i) =>
+    `<li data-i="${i}" class="${i === suggActive ? "on" : ""}">${escapeHtml(it.label)}</li>`).join("");
+}
+$("#sugg").addEventListener("click", (e) => { const li = e.target.closest("li"); if (li) pickSugg(+li.dataset.i); });
+function pickSugg(i) {
+  const it = suggItems[i]; if (!it) return;
+  renderSugg([]);
+  setStart(it.lat, it.lon, it.label);
+  map.setView([it.lat, it.lon], 15);
+}
+async function reverseGeocode(lat, lon) {
+  $("#q").value = `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+  try {
+    const r = await fetch(`${GEO}/reverse/?lon=${lon}&lat=${lat}&limit=1`);
+    const f = (await r.json()).features[0];
+    if (f && start && start[0] === lat) {
+      $("#q").value = f.properties.label;
+      store.set("start", { lat, lon, label: f.properties.label });
+    }
+  } catch {}
+}
+$("#locate").addEventListener("click", () => {
+  if (!navigator.geolocation) return status("Géolocalisation indisponible.", true);
+  status("Localisation…");
+  navigator.geolocation.getCurrentPosition(
+    (p) => { setStart(p.coords.latitude, p.coords.longitude); map.setView(start, 15); status(""); },
+    () => status("Position refusée ou introuvable.", true),
+    { enableHighAccuracy: true, timeout: 10000 });
+});
+
+/* ---------------- Formulaire ---------------- */
+const distEl = $("#dist");
+const showDist = () => ($("#distOut").textContent = `${(+distEl.value).toLocaleString("fr-FR")} km`);
+distEl.addEventListener("input", () => { showDist(); saveForm(); });
+let surface = "all";
+$("#surface").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  surface = b.dataset.v;
+  [...$("#surface").children].forEach((x) => x.classList.toggle("on", x === b));
+  saveForm();
+});
+let mode = "libre";
+function setMode(m) {
+  mode = m === "backyard" ? m : "libre";
+  [...$("#mode").children].forEach((x) => x.classList.toggle("on", x.dataset.v === mode));
+  $("#distBox").hidden = mode === "backyard";
+  $("#byInfo").hidden = mode !== "backyard";
+}
+$("#mode").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (b) { setMode(b.dataset.v); saveForm(); }
+});
+$("#dplus").addEventListener("change", saveForm);
+$("#pace").addEventListener("change", () => { saveForm(); if (routes.length) renderCards(); });
+function saveForm() { store.set("form", { mode, dist: distEl.value, surface, dplus: $("#dplus").value, pace: $("#pace").value }); }
+function paceMin() {
+  const m = $("#pace").value.trim().match(/^(\d+)(?:[:'h,.](\d{1,2}))?$/);
+  return m ? +m[1] + (m[2] ? +m[2].padEnd(2, "0") / 60 : 0) : 6;
+}
+
+/* ---------------- Géométrie ---------------- */
+const rad = (d) => d * Math.PI / 180, deg = (r) => r * 180 / Math.PI;
+function dest([lat, lon], brg, d) {
+  const R = 6371000, δ = d / R, θ = rad(brg), φ1 = rad(lat), λ1 = rad(lon);
+  const φ2 = Math.asin(Math.sin(φ1) * Math.cos(δ) + Math.cos(φ1) * Math.sin(δ) * Math.cos(θ));
+  const λ2 = λ1 + Math.atan2(Math.sin(θ) * Math.sin(δ) * Math.cos(φ1), Math.cos(δ) - Math.sin(φ1) * Math.sin(φ2));
+  return [deg(φ2), deg(λ2)];
+}
+function hav(a, b) {
+  const R = 6371000, dφ = rad(b[0] - a[0]), dλ = rad(b[1] - a[1]);
+  const h = Math.sin(dφ / 2) ** 2 + Math.cos(rad(a[0])) * Math.cos(rad(b[0])) * Math.sin(dλ / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+/** Points de passage d'une boucle : cercle (3 points) ou triangle (2 points) orienté vers `brg`. */
+function waypoints(t, D, start) {
+  if (t.shape === "tri") {
+    const s = D / (3 * TORTUOSITY) * t.scale;
+    const pts = [start, dest(start, t.brg - 30, s), dest(start, t.brg + 30, s), start];
+    return t.reverse ? pts.reverse() : pts;
+  }
+  const r = D / (2 * Math.PI * TORTUOSITY) * t.scale;
+  const c = dest(start, t.brg, r);
+  const pts = [start];
+  for (let i = 1; i <= 3; i++) pts.push(dest(c, t.brg + 180 + i * 90 * (t.reverse ? -1 : 1), r));
+  pts.push(start);
+  return pts;
+}
+
+/* ---------------- Routage BRouter ---------------- */
+async function brouter(pts, profile, signal) {
+  const ll = pts.map((p) => `${p[1].toFixed(6)},${p[0].toFixed(6)}`).join("|");
+  const url = `${BROUTER}?lonlats=${ll}&profile=${profile}&alternativeidx=0&format=geojson`;
+  let res;
+  try { res = await fetch(url, { signal }); }
+  catch (e) { if (!signal?.aborted) e.offline = true; throw e; }
+  if (res.status === 403 || res.status === 429) throw Object.assign(new Error("limite"), { limited: true });
+  if (!res.ok) {
+    const t = await res.text();
+    throw Object.assign(new Error(t.slice(0, 200)), { nodata: /datafile .* not found/i.test(t) });
+  }
+  const f = (await res.json()).features[0];
+  const p = f.properties;
+  const raw = f.geometry.coordinates.map((c) => [c[1], c[0], c[2]]);
+  tagNature(raw, p.messages);
+  const coords = trimSpurs(raw);
+  if (coords.length < 3) throw new Error("tracé réduit à un aller-retour");
+  // D+ : valeur BRouter, réduite au prorata de ce qui a été coupé
+  const m = measure(coords), m0 = measure(raw), api = +f.properties["filtered ascend"] || 0;
+  m.asc = m0.asc > 0 ? Math.round(api * Math.min(1, m.asc / m0.asc)) : Math.round(api * m.len / m0.len);
+  return { coords, ...m, cut: 1 - m.len / m0.len };
+}
+/** c[3] = true si le segment qui arrive au point c est « nature ». */
+function tagNature(coords, messages) {
+  const head = messages[0], iLon = head.indexOf("Longitude"), iLat = head.indexOf("Latitude"), iT = head.indexOf("WayTags");
+  const rows = messages.slice(1);
+  let k = 0;
+  for (const c of coords.slice(1)) {
+    const row = rows[Math.min(k, rows.length - 1)];
+    c[3] = row ? isNature(row[iT]) : false;
+    // chaque ligne de messages se termine sur le point qu'elle indique
+    if (row && Math.abs(row[iLon] / 1e6 - c[1]) < 2e-6 && Math.abs(row[iLat] / 1e6 - c[0]) < 2e-6) k++;
+  }
+}
+/** Retire les culs-de-sac (demi-tours de toute longueur) et les crochets fermés de moins de 400 m. */
+function trimSpurs(coords, maxHook = 400) {
+  const key = (c) => `${c[0].toFixed(6)},${c[1].toFixed(6)}`;
+  const st = [];   // { c, k, d } : point, clé, distance cumulée
+  for (const c of coords) {
+    const k = key(c), top = st[st.length - 1];
+    if (top && top.k === k) continue;
+    const d = top ? top.d + hav(top.c, c) : 0;
+    let j = st.length - 2;
+    const uturn = j >= 0 && st[j].k === k;
+    if (!uturn) while (j >= 0 && (d - st[j].d > maxHook || st[j].k !== k)) {
+      if (d - st[j].d > maxHook) { j = -1; break; }
+      j--;
+    }
+    if (j >= 0) st.length = j + 1;   // on revient au point déjà visité
+    else st.push({ c, k, d });
+  }
+  return st.map((x) => x.c);
+}
+function measure(coords) {
+  let len = 0, nat = 0;
+  for (let i = 1; i < coords.length; i++) {
+    const d = hav(coords[i - 1], coords[i]);
+    len += d; if (coords[i][3]) nat += d;
+  }
+  // D+ avec seuil de 10 m pour ignorer le bruit des altitudes
+  let asc = 0, ref = null;
+  for (const c of coords) {
+    if (c[2] == null) continue;
+    if (ref == null || c[2] < ref) ref = c[2];
+    else if (c[2] - ref > 10) { asc += c[2] - ref - 10; ref = c[2] - 10; }
+  }
+  return { len: Math.round(len), asc: Math.round(asc), natPct: len ? nat / len : 0 };
+}
+function isNature(tags = "") {
+  const g = (k) => (tags.match(new RegExp(`(?:^| )${k}=([^ ]+)`)) || [])[1] || "";
+  const s = g("surface"), h = g("highway");
+  if (/^(asphalt|concrete|paved|paving_stones|sett|cobblestone|unhewn_cobblestone|metal|wood|chipseal)/.test(s)) return false;
+  if (/^(unpaved|gravel|fine_gravel|compacted|dirt|earth|ground|grass|sand|mud|pebblestone|woodchips|rock|stone)/.test(s)) return true;
+  if (["path", "track", "bridleway"].includes(h)) return g("tracktype") !== "grade1";
+  return false;
+}
+
+/* ---------------- Analyse d'un tracé ---------------- */
+// Grille d'environ 40 m : sert à mesurer les allers-retours et la ressemblance entre boucles.
+function cellSeq(coords) {
+  const seq = [];
+  const key = (la, lo) => `${Math.round(la / 0.00036)}:${Math.round(lo / 0.00054)}`;
+  for (let i = 0; i < coords.length; i++) {
+    const a = coords[i], b = coords[i + 1];
+    const n = b ? Math.max(1, Math.ceil(hav(a, b) / 20)) : 1;
+    for (let k = 0; k < n; k++) {
+      const la = b ? a[0] + (b[0] - a[0]) * k / n : a[0], lo = b ? a[1] + (b[1] - a[1]) * k / n : a[1];
+      if (hav(coords[0], [la, lo]) < 150) continue;   // autour du départ, l'aller-retour est inévitable
+      const c = key(la, lo);
+      if (seq[seq.length - 1] !== c) seq.push(c);
+    }
+  }
+  return seq;
+}
+function analyse(r) {
+  const seq = cellSeq(r.coords);
+  const seen = new Set(); let rep = 0;
+  for (const c of seq) { if (seen.has(c)) rep++; else seen.add(c); }
+  r.cells = seen;
+  r.overlap = seen.size ? rep / seen.size : 0;
+  return r;
+}
+function jaccard(a, b) {
+  let inter = 0; for (const c of a) if (b.has(c)) inter++;
+  return inter / (a.size + b.size - inter || 1);
+}
+
+/* ---------------- Génération ---------------- */
+async function pool(items, n, fn) {
+  let i = 0;
+  await Promise.all(Array.from({ length: n }, async () => { while (i < items.length) await fn(items[i++]); }));
+}
+
+$("#go").addEventListener("click", generate);
+const NEARBY = { radius: 2000, starts: 6, budget: 72 };   // recherche de départs alentour
+const GOOD_OVERLAP = 0.15;
+const REQ_TIMEOUT = 6000, PHASE_MS = 12000;   // délais max : une requête, une phase de recherche
+const REQ_GAP = 0;          // ms minimum entre deux requêtes BRouter
+const distFrom = (o, r) => Math.round(hav(o, r.coords[0]));
+
+/** Boucle sans son « manche » : le tronçon d'accès fait à l'aller ET au retour. */
+function withoutStem(r) {
+  const c = r.coords, same = (p, q) => Math.abs(p[0] - q[0]) < 1e-6 && Math.abs(p[1] - q[1]) < 1e-6;
+  let i = 0;
+  while (i + 1 < c.length - 2 - i && same(c[i + 1], c[c.length - 2 - i])) i++;
+  if (!i || c.length - 2 * i < 4) return null;
+  const coords = c.slice(i, c.length - i), m = measure(coords), m0 = measure(c);
+  m.asc = Math.round(r.asc * (m0.asc ? Math.min(1, m.asc / m0.asc) : m.len / m0.len));
+  return { ...r, coords, ...m };
+}
+
+async function generate() {
+  if (!start) return;
+  abortCtl?.abort();
+  const ctl = abortCtl = new AbortController();
+  const origin = start, by = mode === "backyard", terrain = surface;
+  const D = by ? BACKYARD.dist : +distEl.value * 1000;
+  const profile = PROFILES[terrain];
+  const target = $("#dplus").value !== "" ? +$("#dplus").value : null;
+  const tol = by ? BACKYARD.tol : 0.04, maxErr = by ? BACKYARD.maxErr : 0.06;
+  const fallback = by ? BACKYARD.fallbackErr : 0.25;
+  const maxIter = by ? BACKYARD.iter : MAX_ITER;
+  const cands = [], learned = [];
+  let used = 0, limited = false, lastReq = 0, deadline = Date.now() + PHASE_MS;
+
+  clearRoutes();
+  $("#go").disabled = true;
+  progress(0);
+
+  const isOwn = (r) => distFrom(origin, r) <= 150;
+  const isGood = (r) => r.err <= maxErr && r.overlap <= GOOD_OVERLAP;
+  const add = (r) => {
+    r.err = Math.abs(r.len - D) / D; r.backyard = by;
+    r.tooFar = by && r.err > maxErr;
+    if (r.err <= fallback && analyse(r).overlap <= 0.3) cands.push(r);
+  };
+  const score = (r) => {
+    let v = r.err * (by ? 10 : 4) + r.overlap * (by ? 4 : 2);
+    if (target != null) v += Math.min(Math.abs(r.asc - target) / Math.max(target, 60), 2) * 1.2;
+    if (terrain === "trail") v += (1 - r.natPct) * 0.8;
+    if (terrain === "road") v += r.natPct * 0.8;
+    return v;
+  };
+  const pick = (list, n, taken = []) => {
+    const out = [];
+    for (const r of [...list].sort((x, y) => score(x) - score(y)))
+      if (out.length < n && [...taken, ...out].every((c) => jaccard(c.cells, r.cells) < 0.45)) out.push(r);
+    return out;
+  };
+
+  async function request(pts) {
+    used++;
+    const at = Math.max(Date.now(), lastReq + REQ_GAP); lastReq = at;
+    await new Promise((ok) => setTimeout(ok, at - Date.now()));
+    if (limited || ctl.signal.aborted) throw Object.assign(new Error("arrêt"), { limited });
+    return brouter(pts, profile, AbortSignal.any([ctl.signal, AbortSignal.timeout(REQ_TIMEOUT)]));
+  }
+
+  /** Cherche des boucles depuis `from` dans `n` directions. */
+  async function explore(from, n, iter, budget, enough, label) {
+    const stop = used + budget, offset = Math.random() * 360;
+    const order = Array.from({ length: n }, (_, k) => {
+      const i = n === 48 ? (k * 5) % 48 : k;   // ordre dispersé
+      return { brg: (offset + i * 360 / n) % 360, shape: i % 2 ? "tri" : "circle", reverse: i % 4 >= 2, scale: 1 };
+    });
+    const finished = () => limited || ctl.signal.aborted || used >= stop || Date.now() > deadline || enough();
+    await pool(order, CONCURRENCY, async (t) => {
+      let over = null, under = null;
+      if (learned.length) t.scale = [...learned].sort((x, y) => x - y)[learned.length >> 1];
+      for (let it = 0; it < iter && !finished(); it++) {
+        let r;
+        const sent = t.scale;
+        try { r = await request(waypoints(t, D, from)); }
+        catch (e) {
+          if (ctl.signal.aborted) return;
+          if (e.limited || e.offline || e.nodata) { limited = e.offline ? "off" : e.nodata ? "zone" : "403"; return; }
+          t.brg += 12; continue;
+        }
+        if (ctl.signal.aborted) return;
+        progress(Math.min(1, used / stop));
+        status(`${label} ${used} essais`);
+        const err = Math.abs(r.len - D) / D;
+        if (err < 0.15) learned.push(sent);
+        add(r);
+        const loop = withoutStem(r);   // même tracé, départ déplacé au début de la vraie boucle
+        if (loop) add(loop);
+        if (err < tol) break;
+        const pt = { s: sent, len: r.len };
+        if (r.len > D) over = pt; else under = pt;
+        if (over && under && over.s > under.s)
+          t.scale = under.s + (over.s - under.s) * (D - under.len) / (over.len - under.len);
+        else t.scale = sent * Math.min(1.4, Math.max(0.65, D / r.len));
+        if (r.cut > 0.15) { t.brg += it % 2 ? -20 : 12; over = under = null; }
+      }
+    });
+  }
+
+  // 1. Depuis le départ choisi
+  status("Recherche depuis ton départ…");
+  await explore(origin, 48, maxIter, 200,
+    () => pick(cands.filter((r) => isOwn(r) && isGood(r)), 3).length >= 3, "Recherche depuis ton départ…");
+
+  // 2. Pas au moins deux bonnes boucles : on essaie des départs alentour
+  const ownGood = () => pick(cands.filter((r) => isOwn(r) && isGood(r)), 2).length;
+  const nearGood = () => pick(cands.filter((r) => !isOwn(r) && isGood(r)), 2).length;
+  if (ownGood() < 2) {
+    const base = Math.random() * 360;
+    deadline = Date.now() + PHASE_MS;
+    for (let i = 0; i < NEARBY.starts && nearGood() < 2 && !limited && !ctl.signal.aborted; i++)
+      await explore(dest(origin, base + i * 360 / NEARBY.starts, [700, 1100, 1500][i % 3]), 4, 3,
+        NEARBY.budget / NEARBY.starts, () => nearGood() >= 2, "Recherche dans les environs…");
+  }
+  if (ctl.signal.aborted) return;
+  $("#go").disabled = false;
+  progress(null);
+
+  // 3. Au plus 3 boucles d'ici, puis jusqu'à 3 d'ailleurs si elles sont meilleures
+  const ownList = cands.filter(isOwn);
+  const own = pick(ownList.filter(isGood), 3);
+  own.push(...pick(ownList.filter((r) => !isGood(r)), 3 - own.length, own));
+  const ref = own.length ? score(own[0]) : Infinity;
+  const elsewhere = cands.filter((r) => !isOwn(r) && distFrom(origin, r) <= NEARBY.radius);
+  // S'éloigner de 1 km « coûte » 0,1 point ; une bonne boucle passe d'office
+  // devant un départ qui n'en offre aucune.
+  const near = pick(elsewhere.filter((r) => score(r) + distFrom(origin, r) / 10000 < ref ||
+    (isGood(r) && (!own.length || !isGood(own[0])))), 3);
+  near.forEach((r) => { r.away = distFrom(origin, r); r.dir = compass(origin, r.coords[0]); });
+  routes = [...own, ...near];
+
+  if (!routes.length) return status(limited === "off" ? "BRouter ne répond pas. Ferme l'appli et relance lancer.bat."
+    : limited === "zone" ? "Zone non installée : la carte de calcul couvre 0–5° Est et 45–55° Nord (de Lyon à Lille)."
+    : limited
+    ? "BRouter limite les requêtes pour le moment. Attends quelques minutes avant de relancer."
+    : "Aucune boucle correcte ici ni dans les environs. Relance, ou déplace le départ.", true);
+  const msg = [];
+  if (!own.some(isGood)) msg.push("Pas de bonne boucle depuis ton départ" + (near.length ? " : regarde les propositions proches." : "."));
+  if (limited) msg.push(limited === "zone" ? "Bord de la zone installée : résultats partiels." : "BRouter s'est interrompu : résultats partiels.");
+  status(msg.join(" "), msg.length > 0);
+  drawRoutes();
+  select(own.some(isGood) || !near.length ? 0 : own.length);
+}
+function compass(a, b) {
+  const dy = b[0] - a[0], dx = (b[1] - a[1]) * Math.cos(rad(a[0]));
+  return ["nord", "nord-est", "est", "sud-est", "sud", "sud-ouest", "ouest", "nord-ouest"][
+    Math.round(((deg(Math.atan2(dx, dy)) + 360) % 360) / 45) % 8];
+}
+function clearRoutes() {
+  routeLayers.forEach((l) => l.remove()); routeLayers = [];
+  kmLayer.clearLayers(); altMarker?.remove(); altMarker = null; hoverDot?.remove(); hoverDot = null;
+  routes = []; selected = -1; prof = null;
+  $("#results").innerHTML = ""; $("#profileBox").hidden = true;
+}
+
+/* ---------------- Affichage ---------------- */
+function drawRoutes() {
+  routeLayers.forEach((l) => l.remove());
+  routeLayers = routes.map((r, i) => {
+    const l = L.polyline(r.coords.map((c) => [c[0], c[1]]), { color: COLORS[i], weight: 4, opacity: .7 }).addTo(map);
+    l.on("click", (e) => { L.DomEvent.stop(e); select(i); });
+    return l;
+  });
+}
+function select(i) {
+  selected = i;
+  routeLayers.forEach((l, j) => l.setStyle(j === i ? { weight: 6, opacity: 1 } : { weight: 4, opacity: .7 }));
+  routeLayers[i].bringToFront();
+  map.invalidateSize();
+  map.fitBounds(routeLayers[i].getBounds().extend(start), { padding: [30, 30] });
+  drawKm(routes[i], COLORS[i]);
+  altMarker?.remove(); altMarker = null;
+  if (routes[i].away) altMarker = L.circleMarker(routes[i].coords[0].slice(0, 2),
+    { radius: 9, color: "#fff", weight: 3, fillColor: COLORS[i], fillOpacity: 1 })
+    .addTo(map).bindTooltip("Départ proposé", { permanent: true, direction: "top", offset: [0, -8] });
+  renderCards();
+  drawProfile();
+}
+function drawKm(r, color) {
+  kmLayer.clearLayers();
+  let acc = 0, next = 1000;
+  for (let i = 1; i < r.coords.length; i++) {
+    acc += hav(r.coords[i - 1], r.coords[i]);
+    while (acc >= next && next < r.len - 300) {
+      const icon = L.divIcon({ className: "km", html: `<span style="--c:${color}">${next / 1000}</span>`, iconSize: [20, 20] });
+      L.marker([r.coords[i][0], r.coords[i][1]], { icon, interactive: false }).addTo(kmLayer)
+        .getElement()?.style.setProperty("--c", color);
+      next += 1000;
+    }
+  }
+}
+function fmtTime(min) {
+  const h = Math.floor(min / 60), m = Math.round(min % 60);
+  return h ? `${h}h${String(m).padStart(2, "0")}` : `${m} min`;
+}
+function restText(min) {
+  const s = Math.round((60 - min) * 60);
+  return `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, "0")} s`;
+}
+function renderCards() {
+  const pace = paceMin();
+  $("#results").innerHTML = routes.map((r, i) => {
+    const km = r.len / 1000;
+    const min = km * pace + r.asc / 600 * 60;   // +1 h pour 600 m de D+
+    const title = r.away && !routes[i - 1]?.away ? `<div class="group">Meilleures boucles à proximité</div>` : "";
+    return `${title}<div class="card ${i === selected ? "on" : ""}" style="--c:${COLORS[i]}" data-i="${i}">
+      <span class="dot"></span><span class="t">Boucle ${"ABCDEF"[i]} · ${km.toLocaleString("fr-FR", { maximumFractionDigits: r.backyard ? 2 : 1 })} km</span>
+      <span class="s">${Math.round(r.asc)} m D+ · ≈ ${fmtTime(min)} · ${Math.round(r.natPct * 100)} % nature · ${Math.round(r.overlap * 100)} % en double${r.backyard ? `<br>${r.tooFar ? `<b>Hors tolérance : ${r.len > BACKYARD.dist ? "+" : "−"}${Math.abs(r.len - BACKYARD.dist)} m</b><br>` : ""}${min <= 60 ? `Repos par heure : ${restText(min)}` : "Trop lent : le tour dépasse 1 h"}` : ""}${r.away ? `<br>Départ à ${r.away} m (${r.dir}) <button class="use" data-use="${i}">Partir d'ici</button>` : ""}</span>
+    </div>`;
+  }).join("");
+}
+$("#results").addEventListener("click", (e) => {
+  const u = e.target.closest("[data-use]");
+  if (u) {   // le départ proposé devient le départ : la boucle affichée est conservée
+    const keep = routes[+u.dataset.use], p = keep.coords[0];
+    clearRoutes(); setStart(p[0], p[1]);
+    delete keep.away; routes = [keep]; drawRoutes(); select(0);
+    return;
+  }
+  const c = e.target.closest(".card"); if (c) select(+c.dataset.i); });
+
+/* ---------------- Profil altimétrique ---------------- */
+let prof = null;
+function drawProfile() {
+  const r = routes[selected];
+  const svg = $("#profile");
+  const hasEle = r.coords.some((c) => c[2] != null);
+  $("#profileBox").hidden = false;
+  if (!hasEle) { svg.innerHTML = `<text x="8" y="20" fill="currentColor">Pas de données d'altitude ici.</text>`; prof = null; return; }
+  const W = svg.clientWidth || 340, H = 150, pl = 34, pr = 6, pt = 8, pb = 20;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  const dists = [0];
+  for (let i = 1; i < r.coords.length; i++) dists.push(dists[i - 1] + hav(r.coords[i - 1], r.coords[i]));
+  const eles = r.coords.map((c, i) => c[2] ?? r.coords[i - 1]?.[2] ?? 0);
+  const total = dists[dists.length - 1];
+  let lo = Math.min(...eles), hi = Math.max(...eles);
+  if (hi - lo < 30) { const m = (hi + lo) / 2; lo = m - 15; hi = m + 15; }
+  const x = (d) => pl + (d / total) * (W - pl - pr);
+  const y = (e) => pt + (1 - (e - lo) / (hi - lo)) * (H - pt - pb);
+  const line = eles.map((e, i) => `${i ? "L" : "M"}${x(dists[i]).toFixed(1)},${y(e).toFixed(1)}`).join("");
+  const color = COLORS[selected];
+  let ticks = "";
+  const step = total > 20000 ? 5000 : total > 8000 ? 2000 : 1000;
+  for (let d = 0; d <= total; d += step)
+    ticks += `<text x="${x(d)}" y="${H - 5}" font-size="10" text-anchor="middle" fill="var(--muted)">${d / 1000}</text>`;
+  svg.innerHTML = `
+    <path d="${line}L${x(total)},${H - pb}L${pl},${H - pb}Z" fill="${color}" opacity=".18"/>
+    <path d="${line}" fill="none" stroke="${color}" stroke-width="2"/>
+    <line x1="${pl}" x2="${W - pr}" y1="${H - pb}" y2="${H - pb}" stroke="var(--line)"/>
+    <text x="${pl - 4}" y="${y(hi) + 4}" font-size="10" text-anchor="end" fill="var(--muted)">${Math.round(hi)}</text>
+    <text x="${pl - 4}" y="${y(lo) + 4}" font-size="10" text-anchor="end" fill="var(--muted)">${Math.round(lo)}</text>
+    ${ticks}
+    <g id="cursor" visibility="hidden">
+      <line id="cl" y1="${pt}" y2="${H - pb}" stroke="var(--ink)" stroke-dasharray="3 3"/>
+      <text id="ct" y="${pt + 10}" font-size="11" font-weight="700" fill="var(--ink)"></text>
+    </g>`;
+  prof = { dists, eles, total, x, pl, pr, W };
+}
+function onProfileMove(e) {
+  if (!prof) return;
+  const svg = $("#profile"), b = svg.getBoundingClientRect();
+  const px = (e.clientX - b.left) * (prof.W / b.width);
+  const d = Math.max(0, Math.min(prof.total, (px - prof.pl) / (prof.W - prof.pl - prof.pr) * prof.total));
+  let i = prof.dists.findIndex((v) => v >= d); if (i < 0) i = prof.dists.length - 1;
+  const cx = prof.x(prof.dists[i]);
+  svg.querySelector("#cursor").setAttribute("visibility", "visible");
+  svg.querySelector("#cl").setAttribute("x1", cx); svg.querySelector("#cl").setAttribute("x2", cx);
+  const t = svg.querySelector("#ct");
+  t.textContent = `${(prof.dists[i] / 1000).toFixed(1)} km · ${Math.round(prof.eles[i])} m`;
+  t.setAttribute("x", cx > prof.W / 2 ? cx - 6 : cx + 6);
+  t.setAttribute("text-anchor", cx > prof.W / 2 ? "end" : "start");
+  const c = routes[selected].coords[i];
+  if (!hoverDot) hoverDot = L.circleMarker([c[0], c[1]], { radius: 7, color: "#fff", weight: 3, fillColor: COLORS[selected], fillOpacity: 1 }).addTo(map);
+  else hoverDot.setLatLng([c[0], c[1]]).setStyle({ fillColor: COLORS[selected] });
+}
+$("#profile").addEventListener("pointermove", onProfileMove);
+$("#profile").addEventListener("pointerleave", () => {
+  $("#profile").querySelector("#cursor")?.setAttribute("visibility", "hidden");
+  hoverDot?.remove(); hoverDot = null;
+});
+window.addEventListener("resize", () => { if (selected >= 0) drawProfile(); });
+
+/* ---------------- Export GPX ---------------- */
+$("#gpx").addEventListener("click", () => {
+  const r = routes[selected]; if (!r) return;
+  const km = (r.len / 1000).toFixed(r.backyard ? 2 : 1).replace(".", ",");
+  const name = `${r.backyard ? "Backyard" : "Boucle"} ${"ABCDEF"[selected]} ${km} km`;
+  const pts = r.coords.map((c) =>
+    `<trkpt lat="${c[0].toFixed(6)}" lon="${c[1].toFixed(6)}">${c[2] != null ? `<ele>${c[2]}</ele>` : ""}</trkpt>`).join("\n");
+  const gpx = `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="Ma Boucle" xmlns="http://www.topografix.com/GPX/1/1">
+<metadata><name>${name}</name><time>${new Date().toISOString()}</time></metadata>
+<trk><name>${name}</name><type>running</type><trkseg>
+${pts}
+</trkseg></trk></gpx>`;
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([gpx], { type: "application/gpx+xml" }));
+  a.download = `boucle-${new Date().toISOString().slice(0, 10)}-${km.replace(",", "-")}km.gpx`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+});
+
+/* ---------------- Utilitaires ---------------- */
+function status(msg, err = false) { const s = $("#status"); s.textContent = msg; s.classList.toggle("err", err); }
+function progress(p) {
+  const bar = document.querySelector(".bar");
+  bar.hidden = p == null;
+  if (p != null) bar.firstElementChild.style.width = `${Math.round(p * 100)}%`;
+}
+function escapeHtml(s) { return s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+
+/* ---------------- Restauration des derniers réglages ---------------- */
+const f = store.get("form");
+if (f) {
+  distEl.value = f.dist || 10; $("#dplus").value = f.dplus || ""; $("#pace").value = f.pace || "6:00";
+  setMode(f.mode);
+  surface = f.surface || "all";
+  [...$("#surface").children].forEach((x) => x.classList.toggle("on", x.dataset.v === surface));
+}
+showDist();
+const s = store.get("start");
+if (s) { setStart(s.lat, s.lon, s.label); map.setView([s.lat, s.lon], 14); }
+</script>
+</body>
+</html>

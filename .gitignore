@@ -1,0 +1,5 @@
+# Téléchargé par installer.py (trop lourd pour GitHub)
+brouter/
+__pycache__/
+.claude/
+*.part
