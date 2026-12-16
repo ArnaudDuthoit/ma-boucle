@@ -62,3 +62,35 @@ Reste à faire :
   à moins de 35 m et comptent dans le classement. Nombreux à Aulnoye (812 à moins de 2 km) et Fourmies (870),
   absents à Glageon, Avesnes et Liessies.
 - Piste : jeux de données d'éclairage public sur data.gouv.fr (couverture inégale).
+
+## 4. Pack téléphone — à faire (en cours)
+
+Depuis la mise en ligne sur boucle.arnaudduthoit.fr, l'outil sert surtout sur téléphone.
+
+- Appli installable (PWA) : manifeste, icône, ouverture plein écran depuis l'écran d'accueil, page gardée en cache.
+- GPX envoyé directement : partage natif du téléphone (`navigator.share` avec fichier) vers Garmin Connect,
+  Strava ou l'appli de la montre ; téléchargement classique en secours.
+- Lien partageable : départ et tracé de la boucle encodés dans l'adresse, pour la rouvrir ou l'envoyer.
+- Mise en page mobile : carte plein écran, réglages et résultats dans un panneau qui glisse depuis le bas.
+
+## 5. Mémoire des boucles — à faire
+
+- Favoris et historique des boucles générées ou courues (stockage local du navigateur).
+- Option « éviter ce que j'ai déjà couru » : pénaliser les boucles qui recouvrent l'historique, pour varier les sorties.
+
+## 6. Réglages de génération plus fins — à faire
+
+- Dénivelé voulu : plat, vallonné ou costaud (classement des boucles selon le D+ au kilomètre).
+- Direction imposée (« vers la forêt de Trélon ») : orienter les points de passage vers un lieu ou un cap.
+- Mode nuit activé automatiquement après le coucher du soleil (calcul local de l'heure du coucher).
+
+## 7. Pendant la course — à faire
+
+- Position en direct sur la boucle, distance parcourue et restante, alerte si on sort du tracé.
+- Backyard : compteur de tours et chrono de repos avant le prochain départ de l'heure.
+- Limite : sur téléphone, une page web peut perdre la géolocalisation écran éteint.
+
+## 8. Entretien côté serveur — à faire
+
+- Rafraîchir chaque mois sur le VPS `lieux.json` (extrait Geofabrik + `lieux.py`) et les cartes de calcul BRouter
+  (`segments4`), par une tâche planifiée, sans couper le site.
