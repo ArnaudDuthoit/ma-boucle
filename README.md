@@ -17,7 +17,12 @@ Prérequis : Python 3.
    Java 21 portable (Adoptium), BRouter 1.7.10 et les cartes `E0_N45` et `E0_N50`
    (0 à 5° Est, 45 à 55° Nord : de Lyon à Lille).
    Pour une autre région : `python installer.py E5_N45` ([liste des zones](https://brouter.de/brouter/segments4/)).
-2. Double-clic sur `lancer.bat` : l'appli s'ouvre sur http://localhost:8642/.
+2. Facultatif mais conseillé : `installer.bat --lieux` télécharge l'extrait OpenStreetMap du Nord-Pas-de-Calais
+   (Geofabrik, environ 245 Mo, empreinte vérifiée), installe la bibliothèque Python `osmium` si besoin et en tire
+   `brouter/lieux.json` (2 Mo) : lampadaires, toilettes, points d'eau, aires de pique-nique, abris, parkings.
+   Sans lui, l'appli interroge Overpass, souvent saturé. Relancer la même commande pour mettre à jour (une fois par mois).
+   Autre région : `installer.bat --lieux picardie` ([liste](https://download.geofabrik.de/europe/france.html)).
+3. Double-clic sur `lancer.bat` : l'appli s'ouvre sur http://localhost:8642/.
    Fermer la fenêtre noire arrête tout.
 
 ## Fonctionnement
@@ -27,7 +32,8 @@ Prérequis : Python 3.
 | `index.html` | Toute l'appli (carte Leaflet, génération des boucles, profil, GPX) |
 | `serveur.py` | Sert la page et lance BRouter sur 127.0.0.1:17777 |
 | `profils/` | Profils de routage adaptés à la course (route, mixte, trail) |
-| `installer.py` | Télécharge Java, BRouter et les cartes |
+| `installer.py` | Télécharge Java, BRouter et les cartes ; `--lieux` : extrait OSM et lieux utiles |
+| `lieux.py` | Tire d'un extrait OSM les lampadaires, toilettes, points d'eau… (`brouter/lieux.json`, servi sur `/lieux`) |
 
 Pour chaque génération, l'appli place des points de passage en cercle ou en triangle dans plusieurs directions, demande l'itinéraire à BRouter, retire les culs-de-sac, recalibre la taille jusqu'à la bonne distance, puis garde les 3 meilleures boucles différentes.
 

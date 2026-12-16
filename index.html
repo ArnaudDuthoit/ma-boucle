@@ -713,16 +713,27 @@ async function ignPlaces(origin, signal) {
   return out;
 }
 
+/** Lieux OSM du fichier local (serveur.py /lieux, produit par lieux.py) ; null s'il n'est pas installé. */
+async function localPlaces(origin, radius, types, signal) {
+  const d = radius / 111000, e = d / Math.cos(rad(origin[0]));
+  try {
+    return await fetchJson(`/lieux?bbox=${origin[0] - d},${origin[1] - e},${origin[0] + d},${origin[1] + e}&types=${types}`,
+      { signal }, 4000);
+  } catch (err) { if (signal.aborted) throw err; return null; }
+}
+
 async function osmPlaces(origin, signal) {
+  const local = await localPlaces(origin, SITES.radius + SITES.near, "parking,toilets,drinking_water,shelter,picnic", signal);
+  if (local) return local.pois.map((x) => ({ kind: x.k, name: x.n, pt: x.p, area: x.a || 0, fee: x.f, capacity: x.c }));
   const a = `(around:${SITES.radius + SITES.near},${origin[0].toFixed(5)},${origin[1].toFixed(5)})`;
   const q = `[out:json][timeout:15];(nwr["amenity"~"^(parking|toilets|drinking_water|shelter)$"]${a};` +
-    `nwr["leisure"="picnic_site"]${a};nwr["amenity"="water_point"]${a};);out center tags;`;
+    `nwr["tourism"="picnic_site"]${a};nwr["amenity"="water_point"]${a};);out center tags;`;
   for (const url of OVERPASS) {
     try {
       const j = await fetchJson(url, { method: "POST", body: new URLSearchParams({ data: q }), signal }, 9000);
       return j.elements.map((el) => {
         const t = el.tags || {}, c = el.center || el;
-        const kind = t.leisure === "picnic_site" ? "picnic" : t.amenity === "water_point" ? "drinking_water" : t.amenity;
+        const kind = t.tourism === "picnic_site" ? "picnic" : t.amenity === "water_point" ? "drinking_water" : t.amenity;
         const bad = kind === "parking" && (/^(private|no|customers|permissive_no)$/.test(t.access || "") ||
           /^(street_side|lane|underground|multi-storey|rooftop)$/.test(t.parking || ""));
         return bad || c.lat == null ? null : { kind, name: t.name || null, pt: [c.lat, c.lon], area: 0, fee: t.fee === "yes",
@@ -838,11 +849,14 @@ async function generate() {
   const wantSites = by && $("#sites").checked;
   const avoidRisk = $("#safe").checked, night = $("#night").checked;
   const sitesP = wantSites ? findSites(origin, ctl.signal).catch(() => null) : null;
+  // De nuit : lampadaires du fichier local, avant le calcul, pour qu'ils comptent dans le classement
+  const lampsP = $("#night").checked ? localPlaces(origin, 8000, "lamp", ctl.signal).then((j) => j && lampIndex(j.lamps)) : null;
   let used = 0, limited = false, lastReq = 0, deadline = Date.now() + PHASE_MS;
 
   clearRoutes();
   $("#go").disabled = true;
   progress(0);
+  const lamps = lampsP ? await lampsP.catch(() => null) : null;
 
   const isOwn = (r) => !r.site && distFrom(origin, r) <= 150;
   const atSite = (r) => r.site && distFrom(r.site.pt, r) <= 150;
@@ -853,6 +867,7 @@ async function generate() {
   const isGood = (r) => r.err <= maxErr && r.overlap <= GOOD_OVERLAP && riskOk(r);
   const add = (r, site) => {
     r.site = site; r.err = Math.abs(r.len - D) / D; r.backyard = by; r.night = night;
+    if (lamps?.count) applyLamps(r, lamps);
     r.tooFar = by && r.err > maxErr;
     if (r.err <= fallback && analyse(r).overlap <= 0.3) cands.push(r);
   };
@@ -1022,7 +1037,7 @@ async function generate() {
   status(msg.join(" "), msg.length > 0);
   drawRoutes();
   select(own.some(isGood) || own.length === routes.length ? 0 : own.length);
-  if (night) {
+  if (night && !lamps) {   // pas de fichier local : on tente Overpass après coup, pour l'affichage
     const shown = routes;
     loadLamps(shown).then((ok) => {
       if (!ok || routes !== shown) return;
@@ -1112,6 +1127,38 @@ function drawLight(r) {
     }
   }
   for (const p of r.lamps || []) halo(p, "lamp", 46);
+}
+
+/** Index des lampadaires par cases d'environ 70 m, pour savoir vite si un point en a un à moins de 35 m. */
+function lampIndex(lamps) {
+  const key = (la, lo) => `${Math.floor(la / 0.0006)}:${Math.floor(lo / 0.0009)}`;
+  const grid = new Map();
+  for (const p of lamps) { const k = key(p[0], p[1]); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(p); }
+  return {
+    count: lamps.length,
+    near(pt, m) {
+      const i = Math.floor(pt[0] / 0.0006), j = Math.floor(pt[1] / 0.0009), out = [];
+      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++)
+        for (const p of grid.get(`${i + a}:${j + b}`) || []) if (hav(pt, p) <= m) out.push(p);
+      return out;
+    },
+  };
+}
+/** Tronçons à moins de 35 m d'un lampadaire : éclairage confirmé ; la boucle retient ses lampadaires. */
+function applyLamps(r, idx) {
+  const seen = new Set(); r.lamps = [];
+  for (let i = 1; i < r.coords.length; i++) {
+    const found = idx.near(r.coords[i], 35);
+    if (!found.length) continue;
+    r.coords[i][5] = 2;
+    for (const p of found) { const k = p.join(); if (!seen.has(k)) { seen.add(k); r.lamps.push(p); } }
+  }
+  let litSure = 0, litProb = 0;
+  for (let i = 1; i < r.coords.length; i++) {
+    const d = hav(r.coords[i - 1], r.coords[i]);
+    if (r.coords[i][5] === 2) litSure += d; else if (r.coords[i][5] === 1) litProb += d;
+  }
+  r.litSure = Math.round(litSure); r.litProb = Math.round(litProb);
 }
 
 /** Lampadaires cartographiés dans OSM autour des boucles (Overpass, souvent saturé : sans eux, on fait sans). */

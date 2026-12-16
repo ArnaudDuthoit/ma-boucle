@@ -10,8 +10,8 @@ aires de pique-nique et abris d'OpenStreetMap (Overpass). Les 5 lieux les mieux 
 la meilleure boucle de chacun s'affiche sous « Départs pratiques ».
 
 Reste à faire :
-- Overpass est souvent saturé : sans lui, toilettes et eau ne sont pas vérifiées (l'appli le signale).
-  Piste : extraire ces lieux une fois pour toutes d'un fichier OSM régional, en local.
+- Réglé : toilettes, eau, pique-nique et abris viennent d'un extrait OSM régional local (`installer.bat --lieux`,
+  `lieux.py`) ; Overpass ne sert plus qu'en secours.
 - Le nombre de places est estimé d'après la surface (25 m² par place) : il peut être surestimé.
 - Avec beaucoup de lieux difficiles, la recherche peut prendre jusqu'à 10 à 11 s.
 
@@ -58,5 +58,7 @@ Reste à faire :
 - C'est une estimation : l'extinction de l'éclairage en milieu de nuit, fréquente dans les petites communes,
   n'est connue nulle part.
 - Les bourgs de moins de 6,7 km de rues (Glageon, Liessies) plafonnent autour de 55 à 60 % éclairé.
-- Pistes : jeux de données d'éclairage public sur data.gouv.fr (couverture inégale), lampadaires OSM via un
-  extrait régional local plutôt qu'Overpass.
+- Fait : les lampadaires OSM de l'extrait local (29 901 dans le Nord-Pas-de-Calais) confirment l'éclairage des tronçons
+  à moins de 35 m et comptent dans le classement. Nombreux à Aulnoye (812 à moins de 2 km) et Fourmies (870),
+  absents à Glageon, Avesnes et Liessies.
+- Piste : jeux de données d'éclairage public sur data.gouv.fr (couverture inégale).
