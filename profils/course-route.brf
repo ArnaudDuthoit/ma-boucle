@@ -16,6 +16,7 @@ assign   consider_river         = false   # %consider_river% | Activate to prefe
 assign   consider_forest        = false   # %consider_forest% | Activate to prefer a route in forest or green areas| boolean
 assign   consider_town          = false   # %consider_town% | Activate to bypass cities / big towns as far as possible | boolean
 
+assign   night                    false # %night% | Course de nuit : privilégie les voies éclairées ou probablement éclairées (bourgs) | boolean
 assign   avoid_risk               true # %avoid_risk% | Évite les routes à risque pour un coureur : fréquentées ou rapides, sans trottoir connu | boolean
 assign   risk_penalty_medium      4.0  # surcoût d'une route « à risque »
 assign   risk_penalty_high        15.0  # surcoût d'une route « dangereuse »
@@ -393,11 +394,35 @@ assign road_risk
        add ( if maxspeed=70|80|90|100|110|120|130|rural then 1 else if maxspeed=40|50|urban then -1 else 0 )
            ( if lit=yes then -1 else 0 )
 
-assign trafficpenalty
+assign riskpenalty
   if not avoid_risk then 0
   else if greater road_risk 2.9 then risk_penalty_high
   else if greater road_risk 1.9 then risk_penalty_medium
   else 0
+
+# ---- Course de nuit (Ma Boucle) ----
+# L'éclairage est rarement renseigné : 2 = éclairé (lit=yes), 1 = probablement éclairé
+# (rue de bourg, ou route limitée à 50 km/h ou moins), 0 = probablement noir.
+# Même règle que litClass dans index.html.
+assign lit_class
+  if      lit=yes|sunset-sunrise|automatic                         then 2
+  else if lit=no                                                   then 0
+  else if highway=residential|living_street|pedestrian             then 1
+  else if and highway=primary|primary_link|secondary|secondary_link|tertiary|tertiary_link|unclassified|service
+              maxspeed=10|20|30|40|50|urban                        then 1
+  else 0
+
+assign nightpenalty
+  if not night then 0
+  else if equal lit_class 2 then 0
+  else if equal lit_class 1 then 0.4
+  # route sans indication : souvent dans le bourg, parfois en campagne (l'appli tranche d'après le tracé)
+  else if and highway=primary|primary_link|secondary|secondary_link|tertiary|tertiary_link|unclassified|service
+              not maxspeed=70|80|90|100|110|120|130|rural then 1.2
+  else 3
+
+assign trafficpenalty add riskpenalty nightpenalty
+
 
 assign costfactor
 add town_penalty

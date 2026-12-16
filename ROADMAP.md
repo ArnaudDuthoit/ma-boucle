@@ -36,10 +36,27 @@ Reste à faire :
 - Traverser une route dangereuse reste parfois inévitable (sortie de ville) : quelques dizaines de mètres subsistent.
 - Pistes : utiliser les limites d'agglomération (panneaux) ou la BD TOPO de l'IGN (largeur, nature de la route).
 
-## 3. Courir de nuit : itinéraires éclairés
+## 3. Courir de nuit : itinéraires éclairés — fait (première version)
 
-- OSM indique l'éclairage des voies (`lit=yes/no`), et BRouter le lit déjà dans ses cartes.
-- Piste : ajouter un mode « Nuit » avec un profil qui favorise `lit=yes` et pénalise `lit=no`, puis afficher le pourcentage éclairé de chaque boucle (comme le « % nature »).
-- Compléter avec les lampadaires cartographiés un par un (`highway=street_lamp`) via Overpass, quand les voies ne sont pas renseignées.
-- Pour la France, regarder les jeux de données d'éclairage public de certaines communes ou syndicats d'énergie sur data.gouv.fr (couverture inégale).
-- Limites : l'extinction de l'éclairage en milieu de nuit est fréquente dans les petites communes, et rarement indiquée (`lit=sunset-sunrise`, horaires) ; l'éclairage est peu renseigné en zone rurale.
+Mesure préalable sur 471 km de boucles autour de Glageon, Aulnoye, Avesnes, Fourmies, Maubeuge, Trélon et Liessies :
+l'éclairage (`lit=*`) n'est renseigné dans OpenStreetMap que sur 1 à 3 % des voies. Les lampadaires cartographiés
+(`highway=street_lamp`) n'ont pas pu être comptés : Overpass refuse les requêtes automatiques.
+
+Faute de données, l'éclairage est **estimé** (règle `lit_class` dans `profils/course-*.brf`, `litClass` dans `index.html`) :
+- éclairé : `lit=yes` (rare) ;
+- probablement éclairé : rue de bourg (résidentielle, zone de rencontre, piétonne), route limitée à 50 km/h ou moins,
+  et passage de route sans indication de moins de 400 m entre deux voies éclairées (dans le bourg) ;
+- probablement noir : chemins, routes de campagne, `lit=no`.
+
+- Profils : paramètre `night` (surcoût 0,4 rue de bourg, 1,2 route sans indication, 3 chemin ou route de campagne).
+- Affichage de nuit : fond Plan IGN en négatif, halos jaunes symboliques tous les 40 m le long des portions éclairées
+  (plus vifs si confirmé), lampadaires OSM en halos francs quand Overpass répond, palette de boucles claire.
+- Appli : case « Course de nuit » ; boucles éclairées à moins de 40 % écartées ; « Éclairage estimé : X % »
+  sur chaque boucle ; tronçons probablement noirs en pointillé blanc ; avertissement si 60 % éclairé au mieux.
+
+Reste à faire :
+- C'est une estimation : l'extinction de l'éclairage en milieu de nuit, fréquente dans les petites communes,
+  n'est connue nulle part.
+- Les bourgs de moins de 6,7 km de rues (Glageon, Liessies) plafonnent autour de 55 à 60 % éclairé.
+- Pistes : jeux de données d'éclairage public sur data.gouv.fr (couverture inégale), lampadaires OSM via un
+  extrait régional local plutôt qu'Overpass.

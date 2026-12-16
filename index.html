@@ -109,6 +109,16 @@
   .km { background: #fff; color: var(--ink); border: 2px solid var(--c); border-radius: 50%;
         font: 700 10px/16px var(--font); text-align: center; width: 20px !important; height: 20px !important; }
   .leaflet-container { font-family: var(--font); }
+  /* Course de nuit : fond sombre et halos jaunes (sous les tracés, mélangés en « écran » pour briller) */
+  #map.night { background: #1c1c1e; }
+  .tiles-night { filter: invert(1) hue-rotate(180deg) brightness(.82) contrast(.9) saturate(.45); }
+  .leaflet-glow-pane { mix-blend-mode: screen; }
+  .halo { border-radius: 50%; pointer-events: none;
+          background: radial-gradient(circle, rgba(255, 210, 80, .42) 0%, rgba(255, 196, 60, .16) 42%, rgba(255, 196, 60, 0) 70%); }
+  .halo.sure { background: radial-gradient(circle, rgba(255, 220, 110, .7) 0%, rgba(255, 200, 70, .28) 42%, rgba(255, 196, 60, 0) 70%); }
+  .halo.lamp { background: radial-gradient(circle, #fff 0 2px, rgba(255, 228, 130, .95) 3px, rgba(255, 205, 80, .45) 30%,
+               rgba(255, 196, 60, 0) 70%); }
+  .card .tag { color: var(--ci, #fff); }
   @media (max-width: 760px) {
     body { flex-direction: column-reverse; }
     #map { height: 52vh; flex: none; }
@@ -157,6 +167,8 @@
 
     <label class="check"><input type="checkbox" id="safe" checked>
       Éviter les routes à risque (fréquentées ou rapides, sans trottoir connu)</label>
+    <label class="check"><input type="checkbox" id="night">
+      Course de nuit : rester sur des voies éclairées (bourgs)</label>
 
     <div class="grid2">
       <div><label for="dplus">D+ visé (m)</label><input id="dplus" type="number" min="0" step="10" placeholder="libre"></div>
@@ -185,6 +197,10 @@
 /* ---------------- Réglages ---------------- */
 const BROUTER = "http://127.0.0.1:17777/brouter";   // BRouter local, lancé par serveur.py
 const PROFILES = { road: "course-route", all: "course-mixte", trail: "course-trail" };
+// De nuit, le bleu Klein et le noir disparaissent sur fond sombre : on passe à des tons clairs
+const COLORS_NIGHT = ["#ff4f00", "#6f9bff", "#f2f2f2", "#ffb48a", "#b5c8ff", "#a8a8ad"];
+const colorOf = (i) => ((routes[i]?.night ? COLORS_NIGHT : COLORS)[i]);
+const inkOf = (i) => (routes[i]?.night && i % 3 === 2 ? "#111" : "#fff");   // texte de la pastille
 const COLORS = ["#ff4f00", "#002fa7", "#111111", "#ff9a66", "#6f8fe0", "#7a7a80"];   // orange, bleu Klein, noir, puis leurs tons clairs
 const CONCURRENCY = 4;      // requêtes simultanées vers BRouter
 const MAX_ITER = 3;         // passes de calibrage de la distance par direction
@@ -207,17 +223,35 @@ const layers = {
   "OpenStreetMap": L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }),
   "Satellite IGN": L.tileLayer(wmts("ORTHOIMAGERY.ORTHOPHOTOS", "image/jpeg"), { maxZoom: 19, attribution: "© IGN" }),
 };
+// Carte de nuit : le Plan IGN passé en négatif (gratuit, sans clé ; les fonds sombres tiers demandent une clé)
+const nightTiles = L.tileLayer(wmts("GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2"),
+  { maxZoom: 19, maxNativeZoom: 18, attribution: "© IGN", className: "tiles-night" });
+layers["Carte de nuit"] = nightTiles;
 const map = L.map("map").setView([46.6, 2.4], 6);
+map.createPane("glow").style.zIndex = 350;   // halos : au-dessus du fond, sous les tracés
 const savedLayer = store.get("layer");
-(layers[savedLayer] || layers["Plan IGN"]).addTo(map);
+(layers[savedLayer !== "Carte de nuit" && savedLayer] || layers["Plan IGN"]).addTo(map);
 L.control.layers(layers).addTo(map);
-map.on("baselayerchange", (e) => store.set("layer", e.name));
+map.on("baselayerchange", (e) => {
+  if (e.name !== "Carte de nuit") { store.set("layer", e.name); dayLayer = e.layer; }
+  $("#map").classList.toggle("night", e.layer === nightTiles);
+});
+let dayLayer = Object.values(layers).find((l) => map.hasLayer(l));
+/** Case « Course de nuit » : fond sombre ; en la décochant, on retrouve le fond de jour choisi. */
+function applyNight(on) {
+  const current = Object.values(layers).find((l) => map.hasLayer(l));
+  if (on && current !== nightTiles) { current?.remove(); nightTiles.addTo(map); map.fire("baselayerchange", { layer: nightTiles, name: "Carte de nuit" }); }
+  if (!on && current === nightTiles) { nightTiles.remove(); dayLayer.addTo(map); map.fire("baselayerchange", { layer: dayLayer,
+    name: Object.keys(layers).find((k) => layers[k] === dayLayer) }); }
+}
 
 let start = null, startMarker = null;
 let routes = [], selected = -1, routeLayers = [], kmLayer = L.layerGroup().addTo(map), hoverDot = null;
 let abortCtl = null, altMarker = null, siteNote = "";
 const sitesLayer = L.layerGroup().addTo(map);
 const riskLayer = L.layerGroup().addTo(map);
+const lightLayer = L.layerGroup().addTo(map);
+let nightLamps = null;   // lampadaires OSM autour des boucles de nuit (si Overpass répond)
 
 map.on("click", (e) => setStart(e.latlng.lat, e.latlng.lng));
 
@@ -403,11 +437,12 @@ $("#mode").addEventListener("click", (e) => {
 $("#dplus").addEventListener("change", saveForm);
 $("#sites").addEventListener("change", saveForm);
 $("#safe").addEventListener("change", saveForm);
+$("#night").addEventListener("change", () => { saveForm(); applyNight($("#night").checked); });
 $("#pace").addEventListener("change", () => {
   paces[mode] = $("#pace").value.trim() || paces[mode];
   saveForm(); if (routes.length) renderCards();
 });
-function saveForm() { store.set("form", { mode, sites: $("#sites").checked, safe: $("#safe").checked, dist: distEl.value, surface, dplus: $("#dplus").value, paces }); }
+function saveForm() { store.set("form", { mode, sites: $("#sites").checked, safe: $("#safe").checked, night: $("#night").checked, dist: distEl.value, surface, dplus: $("#dplus").value, paces }); }
 /** Allure en minutes par km du mode demandé (6:00 ou 7:30 si la saisie est illisible). */
 function paceMin(m = mode) {
   const x = paces[m].match(/^(\d+)(?:[:'h,.](\d{1,2}))?$/);
@@ -444,10 +479,10 @@ function waypoints(t, D, start) {
 }
 
 /* ---------------- Routage BRouter ---------------- */
-async function brouter(pts, profile, signal, avoidRisk = true) {
+async function brouter(pts, profile, signal, avoidRisk = true, night = false) {
   const ll = pts.map((p) => `${p[1].toFixed(6)},${p[0].toFixed(6)}`).join("|");
   const url = `${BROUTER}?lonlats=${ll}&profile=${profile}&alternativeidx=0&format=geojson` +
-    `&profile:avoid_risk=${avoidRisk ? 1 : 0}`;
+    `&profile:avoid_risk=${avoidRisk ? 1 : 0}&profile:night=${night ? 1 : 0}`;
   let res;
   try { res = await fetch(url, { signal }); }
   catch (e) { if (!signal?.aborted) e.offline = true; throw e; }
@@ -485,7 +520,20 @@ function roadRisk(tags = "") {
     + (g("lit") === "yes" ? -1 : 0);
   return v >= 3 ? 3 : v >= 2 ? 2 : 0;
 }
-/** c[3] = true si le segment qui arrive au point c est « nature » ; c[4] = son risque routier. */
+/**
+ * Éclairage probable d'une voie : 2 éclairée (lit=yes), 1 probablement (rue de bourg, route à 50 km/h
+ * ou moins), 0 probablement noire. Même règle que lit_class dans profils/course-*.brf.
+ */
+function litClass(tags = "") {
+  const g = (k) => (tags.match(new RegExp(`(?:^| )${k}=([^ ]+)`)) || [])[1] || "";
+  const lit = g("lit"), hw = g("highway");
+  if (/^(yes|sunset-sunrise|automatic)$/.test(lit)) return 2;
+  if (lit === "no") return 0;
+  if (/^(residential|living_street|pedestrian)$/.test(hw)) return 1;
+  if (/^(primary|secondary|tertiary)(_link)?$|^(unclassified|service)$/.test(hw) && /^(10|20|30|40|50|urban)$/.test(g("maxspeed"))) return 1;
+  return 0;
+}
+/** c[3] = true si le segment qui arrive au point c est « nature » ; c[4] = son risque routier ; c[5] = son éclairage. */
 function tagNature(coords, messages) {
   const head = messages[0], iLon = head.indexOf("Longitude"), iLat = head.indexOf("Latitude"), iT = head.indexOf("WayTags");
   const rows = messages.slice(1);
@@ -494,8 +542,29 @@ function tagNature(coords, messages) {
     const row = rows[Math.min(k, rows.length - 1)];
     c[3] = row ? isNature(row[iT]) : false;
     c[4] = row ? roadRisk(row[iT]) : 0;
+    c[5] = row ? litClass(row[iT]) : 0;
+    c[6] = row ? unknownRoad(row[iT]) : false;
     // chaque ligne de messages se termine sur le point qu'elle indique
     if (row && Math.abs(row[iLon] / 1e6 - c[1]) < 2e-6 && Math.abs(row[iLat] / 1e6 - c[0]) < 2e-6) k++;
+  }
+  smoothLit(coords);
+}
+/** Route sans indication d'éclairage ni vitesse de campagne : dans le bourg ou non, le tracé le dira. */
+function unknownRoad(tags = "") {
+  const g = (k) => (tags.match(new RegExp(`(?:^| )${k}=([^ ]+)`)) || [])[1] || "";
+  return !g("lit") && /^(primary|secondary|tertiary)(_link)?$|^(unclassified|service)$/.test(g("highway")) &&
+    !/^(70|80|90|100|110|120|130|rural)$/.test(g("maxspeed"));
+}
+/** Un passage de route inconnue de moins de 400 m entre deux voies éclairées est dans le bourg : éclairage probable. */
+function smoothLit(coords, maxRun = 400) {
+  let i = 1;
+  while (i < coords.length) {
+    if (coords[i][5] || !coords[i][6]) { i++; continue; }
+    let j = i, len = 0;
+    while (j < coords.length && !coords[j][5] && coords[j][6]) { len += hav(coords[j - 1], coords[j]); j++; }
+    const before = coords[i - 1]?.[5] > 0 || i === 1, after = j < coords.length && coords[j][5] > 0;
+    if (len <= maxRun && before && after) for (let k = i; k < j; k++) coords[k][5] = 1;
+    i = j;
   }
 }
 /** Retire les culs-de-sac (demi-tours de toute longueur) et les crochets fermés de moins de 400 m. */
@@ -518,11 +587,12 @@ function trimSpurs(coords, maxHook = 400) {
   return st.map((x) => x.c);
 }
 function measure(coords) {
-  let len = 0, nat = 0, riskHigh = 0, riskMed = 0;
+  let len = 0, nat = 0, riskHigh = 0, riskMed = 0, litSure = 0, litProb = 0;
   for (let i = 1; i < coords.length; i++) {
     const d = hav(coords[i - 1], coords[i]);
     len += d; if (coords[i][3]) nat += d;
     if (coords[i][4] === 3) riskHigh += d; else if (coords[i][4] === 2) riskMed += d;
+    if (coords[i][5] === 2) litSure += d; else if (coords[i][5] === 1) litProb += d;
   }
   // D+ avec seuil de 10 m pour ignorer le bruit des altitudes
   let asc = 0, ref = null;
@@ -532,7 +602,7 @@ function measure(coords) {
     else if (c[2] - ref > 10) { asc += c[2] - ref - 10; ref = c[2] - 10; }
   }
   return { len: Math.round(len), asc: Math.round(asc), natPct: len ? nat / len : 0,
-    riskHigh: Math.round(riskHigh), riskMed: Math.round(riskMed) };
+    riskHigh: Math.round(riskHigh), riskMed: Math.round(riskMed), litSure: Math.round(litSure), litProb: Math.round(litProb) };
 }
 function isNature(tags = "") {
   const g = (k) => (tags.match(new RegExp(`(?:^| )${k}=([^ ]+)`)) || [])[1] || "";
@@ -766,7 +836,7 @@ async function generate() {
   const maxIter = by ? BACKYARD.iter : MAX_ITER;
   const cands = [], learned = [];
   const wantSites = by && $("#sites").checked;
-  const avoidRisk = $("#safe").checked;
+  const avoidRisk = $("#safe").checked, night = $("#night").checked;
   const sitesP = wantSites ? findSites(origin, ctl.signal).catch(() => null) : null;
   let used = 0, limited = false, lastReq = 0, deadline = Date.now() + PHASE_MS;
 
@@ -777,10 +847,12 @@ async function generate() {
   const isOwn = (r) => !r.site && distFrom(origin, r) <= 150;
   const atSite = (r) => r.site && distFrom(r.site.pt, r) <= 150;
   // Avec l'évitement : une boucle dont plus de 20 % du parcours est à risque (dangereux x3) n'est pas « bonne »
-  const riskOk = (r) => !avoidRisk || (3 * r.riskHigh + r.riskMed) <= 0.2 * r.len;
+  const safeOk = (r) => !avoidRisk || (3 * r.riskHigh + r.riskMed) <= 0.2 * r.len;
+  const litOk = (r) => !night || r.litSure + r.litProb >= 0.4 * r.len;   // de nuit : au moins 40 % (probablement) éclairé
+  const riskOk = (r) => safeOk(r) && litOk(r);
   const isGood = (r) => r.err <= maxErr && r.overlap <= GOOD_OVERLAP && riskOk(r);
   const add = (r, site) => {
-    r.site = site; r.err = Math.abs(r.len - D) / D; r.backyard = by;
+    r.site = site; r.err = Math.abs(r.len - D) / D; r.backyard = by; r.night = night;
     r.tooFar = by && r.err > maxErr;
     if (r.err <= fallback && analyse(r).overlap <= 0.3) cands.push(r);
   };
@@ -791,6 +863,8 @@ async function generate() {
     if (terrain === "road") v += r.natPct * 0.8;
     // Mètres à risque (les dangereux comptent triple) : 100 m dangereux sur 6,7 km ≈ 0,27 point
     if (avoidRisk && r.len) v += 6 * (3 * r.riskHigh + r.riskMed) / r.len;
+    // De nuit : la part probablement noire pèse lourd (100 % noir = 4 points)
+    if (night && r.len) v += 4 * (1 - (r.litSure + 0.8 * r.litProb) / r.len);
     return v;
   };
   const pick = (list, n, taken = []) => {
@@ -805,7 +879,7 @@ async function generate() {
     const at = Math.max(Date.now(), lastReq + REQ_GAP); lastReq = at;
     await new Promise((ok) => setTimeout(ok, at - Date.now()));
     if (limited || ctl.signal.aborted) throw Object.assign(new Error("arrêt"), { limited });
-    return brouter(pts, profile, AbortSignal.any([ctl.signal, AbortSignal.timeout(REQ_TIMEOUT)]), avoidRisk);
+    return brouter(pts, profile, AbortSignal.any([ctl.signal, AbortSignal.timeout(REQ_TIMEOUT)]), avoidRisk, night);
   }
 
   /** Cherche des boucles depuis `from` dans `n` directions. */
@@ -907,20 +981,22 @@ async function generate() {
   const siteWhy = (site) => {
     const list = cands.filter((r) => r.site === site && atSite(r) && r.err <= maxErr);
     if (!list.length) return "distance";
-    if (!list.some((r) => r.overlap <= GOOD_OVERLAP)) return "doublons";
-    return "risque";
+    const clean = list.filter((r) => r.overlap <= GOOD_OVERLAP);
+    if (!clean.length) return "doublons";
+    return clean.some(safeOk) ? "nuit" : "risque";
   };
   const WHY = { distance: "le réseau de chemins ne permet pas d'obtenir la bonne distance",
-    doublons: "les boucles repassent trop par le même chemin", risque: "les boucles empruntent des routes à risque" };
+    doublons: "les boucles repassent trop par le même chemin", risque: "les boucles empruntent des routes à risque",
+    nuit: "les boucles sont trop peu éclairées pour courir de nuit" };
   const noSiteRoute = () => {
     const whys = [...new Set(found.sites.map(siteWhy))];
-    const km = found.sites.map((x) => (x.dist / 1000).toLocaleString("fr-FR", { maximumFractionDigits: 1 }));
+    const km = [...found.sites].sort((a, b) => a.dist - b.dist).map((x) => (x.dist / 1000).toLocaleString("fr-FR", { maximumFractionDigits: 1 }));
     const n = found.sites.length;
     const list = km.length > 1 ? `${km.slice(0, -1).join(", ")} et ${km.at(-1)}` : km[0];
     return `${n === 1 ? "1 lieu pratique trouvé" : `${n} lieux pratiques trouvés`} (à ${list} km), ` +
       `mais aucune boucle correcte depuis ${n === 1 ? "lui" : "eux"} : ${whys.map((w) => WHY[w]).join(" ; ")}.` +
       // L'évitement change aussi les itinéraires calculés (détours) : il peut être la vraie cause
-      (avoidRisk ? " Sans « Éviter les routes à risque », d'autres boucles peuvent devenir possibles." : "");
+      (whys.includes("nuit") ? "" : avoidRisk ? " Sans « Éviter les routes à risque », d'autres boucles peuvent devenir possibles." : "");
   };
   siteNote = !wantSites ? "" : !found || (!found.sites.length && !found.ign && !found.osm)
     ? "Lieux pratiques indisponibles : l'IGN et OpenStreetMap ne répondent pas."
@@ -938,11 +1014,21 @@ async function generate() {
     : "Aucune boucle correcte ici ni dans les environs. Relance, ou déplace le départ.", true);
   const msg = [];
   if (siteNote && !siteRoutes.length) msg.push(siteNote);
+  const bestLit = Math.max(0, ...routes.map((r) => (r.litSure + r.litProb) / r.len));
+  if (night && bestLit < 0.6) msg.push(`De nuit : ${Math.round(bestLit * 100)} % éclairé au mieux, ` +
+    "les bourgs proches sont trop petits pour une boucle entièrement éclairée.");
   if (!own.some(isGood)) msg.push("Pas de bonne boucle depuis ton départ" + (shownNear.length || siteRoutes.length ? " : regarde les propositions plus bas." : "."));
   if (limited) msg.push(limited === "zone" ? "Bord de la zone installée : résultats partiels." : "BRouter s'est interrompu : résultats partiels.");
   status(msg.join(" "), msg.length > 0);
   drawRoutes();
   select(own.some(isGood) || own.length === routes.length ? 0 : own.length);
+  if (night) {
+    const shown = routes;
+    loadLamps(shown).then((ok) => {
+      if (!ok || routes !== shown) return;
+      renderCards(); if (selected >= 0) drawLight(routes[selected]);
+    });
+  }
 }
 function compass(a, b) {
   const dy = b[0] - a[0], dx = (b[1] - a[1]) * Math.cos(rad(a[0]));
@@ -951,7 +1037,7 @@ function compass(a, b) {
 }
 function clearRoutes() {
   routeLayers.forEach((l) => l.remove()); routeLayers = [];
-  kmLayer.clearLayers(); sitesLayer.clearLayers(); riskLayer.clearLayers(); siteNote = ""; altMarker?.remove(); altMarker = null; hoverDot?.remove(); hoverDot = null;
+  kmLayer.clearLayers(); sitesLayer.clearLayers(); riskLayer.clearLayers(); lightLayer.clearLayers(); siteNote = ""; altMarker?.remove(); altMarker = null; hoverDot?.remove(); hoverDot = null;
   routes = []; selected = -1; prof = null;
   $("#results").innerHTML = ""; $("#profileBox").hidden = true;
 }
@@ -967,7 +1053,7 @@ function drawSites(sites) {
 function drawRoutes() {
   routeLayers.forEach((l) => l.remove());
   routeLayers = routes.map((r, i) => {
-    const l = L.polyline(r.coords.map((c) => [c[0], c[1]]), { color: COLORS[i], weight: 4, opacity: .7 }).addTo(map);
+    const l = L.polyline(r.coords.map((c) => [c[0], c[1]]), { color: colorOf(i), weight: 4, opacity: .7 }).addTo(map);
     l.on("click", (e) => { L.DomEvent.stop(e); select(i); });
     return l;
   });
@@ -978,11 +1064,12 @@ function select(i) {
   routeLayers[i].bringToFront();
   map.invalidateSize();
   map.fitBounds(routeLayers[i].getBounds().extend(start), { padding: [30, 30] });
-  drawKm(routes[i], COLORS[i]);
+  drawKm(routes[i], colorOf(i));
   drawRisk(routes[i]);
+  drawLight(routes[i]);
   altMarker?.remove(); altMarker = null;
   if (routes[i].away) altMarker = L.circleMarker(routes[i].coords[0].slice(0, 2),
-    { radius: 9, color: "#fff", weight: 3, fillColor: COLORS[i], fillOpacity: 1 })
+    { radius: 9, color: "#fff", weight: 3, fillColor: colorOf(i), fillOpacity: 1 })
     .addTo(map).bindTooltip(routes[i].site ? escapeHtml(siteLabel(routes[i].site)) : "Départ proposé", { permanent: true, direction: "top", offset: [0, -8] });
   renderCards();
   drawProfile();
@@ -1006,6 +1093,45 @@ function drawRisk(r) {
   }
   flush();
 }
+/**
+ * De nuit : halos jaunes le long des portions éclairées de la boucle sélectionnée (tous les 40 m, symboliques :
+ * l'éclairage est estimé), plus vifs si l'éclairage est confirmé, et vrais lampadaires OSM quand on les connaît.
+ */
+function drawLight(r) {
+  lightLayer.clearLayers();
+  if (!r.night) return;
+  const halo = (pt, cls, size) => L.marker(pt, { pane: "glow", interactive: false, keyboard: false,
+    icon: L.divIcon({ className: `halo ${cls}`, iconSize: [size, size] }) }).addTo(lightLayer);
+  let acc = 0;
+  for (let i = 1; i < r.coords.length; i++) {
+    const a = r.coords[i - 1], b = r.coords[i], d = hav(a, b), lvl = b[5];
+    if (!lvl) { acc = 0; continue; }
+    for (acc += d; acc >= 40; acc -= 40) {
+      const t = 1 - (acc - 40) / d;   // position du halo sur le segment
+      halo([a[0] + (b[0] - a[0]) * Math.min(1, t), a[1] + (b[1] - a[1]) * Math.min(1, t)], lvl === 2 ? "sure" : "", 40);
+    }
+  }
+  for (const p of r.lamps || []) halo(p, "lamp", 46);
+}
+
+/** Lampadaires cartographiés dans OSM autour des boucles (Overpass, souvent saturé : sans eux, on fait sans). */
+async function loadLamps(list) {
+  const b = L.latLngBounds(list.flatMap((r) => r.coords.map((c) => [c[0], c[1]]))).pad(0.02);
+  const q = `[out:json][timeout:15];node["highway"="street_lamp"](${b.getSouth()},${b.getWest()},${b.getNorth()},${b.getEast()});out;`;
+  for (const url of OVERPASS) {
+    try {
+      const j = await fetchJson(url, { method: "POST", body: new URLSearchParams({ data: q }), signal: new AbortController().signal }, 10000);
+      const lamps = j.elements.map((e) => [e.lat, e.lon]);
+      for (const r of list) {   // ne garder, pour chaque boucle, que les lampadaires à moins de 30 m du tracé
+        const near = (p) => r.coords.some((c) => Math.abs(c[0] - p[0]) < 0.0005 && Math.abs(c[1] - p[1]) < 0.0008 && hav(c, p) < 30);
+        r.lamps = lamps.filter(near);
+      }
+      return true;
+    } catch {}
+  }
+  return false;
+}
+
 function drawKm(r, color) {
   kmLayer.clearLayers();
   let acc = 0, next = 1000;
@@ -1050,10 +1176,15 @@ function renderCards() {
     const risk = r.riskHigh + r.riskMed;
     const riskTxt = risk ? `<br><span class="risk">Routes à risque : ${fmtM(risk)}${r.riskHigh ? `, dont ${fmtM(r.riskHigh)} dangereuses` : ""}</span>`
       : "<br>Aucune route à risque connue";
+    const pct = (m) => Math.round(100 * m / r.len);
+    const litTxt = r.night ? `<br>Éclairage estimé : ${pct(r.litSure + r.litProb)} %` +
+      (r.litSure ? ` (dont ${pct(r.litSure)} % confirmé)` : "") +
+      (r.len - r.litSure - r.litProb > 50 ? ` · ${fmtM(r.len - r.litSure - r.litProb)} probablement noirs` : "") +
+      (r.lamps?.length ? ` · ${r.lamps.length} lampadaires cartographiés le long du tracé` : "") : "";
     const far = r.tooFar ? `<br><b>Hors tolérance : ${r.len > BACKYARD.dist ? "+" : "−"}${Math.abs(r.len - BACKYARD.dist)} m</b>` : "";
-    return `${title}<div class="card ${i === selected ? "on" : ""}" style="--c:${COLORS[i]}" data-i="${i}">
+    return `${title}<div class="card ${i === selected ? "on" : ""}" style="--c:${colorOf(i)};--ci:${inkOf(i)}" data-i="${i}">
       <span class="tag">${"ABCDEF"[i]}</span><span class="t">${kmTxt}<small>km</small></span>
-      <span class="s">${stats}${riskTxt}${far}${where}${r.away ? `<br>Départ à ${r.away} m (${r.dir}) <button class="use" data-use="${i}">Partir d'ici</button>` : ""}</span>
+      <span class="s">${stats}${riskTxt}${litTxt}${far}${where}${r.away ? `<br>Départ à ${r.away} m (${r.dir}) <button class="use" data-use="${i}">Partir d'ici</button>` : ""}</span>
       ${r.backyard ? hourBar(min) : ""}
     </div>`;
   }).join("");
@@ -1087,7 +1218,7 @@ function drawProfile() {
   const x = (d) => pl + (d / total) * (W - pl - pr);
   const y = (e) => pt + (1 - (e - lo) / (hi - lo)) * (H - pt - pb);
   const line = eles.map((e, i) => `${i ? "L" : "M"}${x(dists[i]).toFixed(1)},${y(e).toFixed(1)}`).join("");
-  const color = COLORS[selected];
+  const color = colorOf(selected);
   let ticks = "";
   const step = total > 20000 ? 5000 : total > 8000 ? 2000 : 1000;
   for (let d = 0; d <= total; d += step)
@@ -1119,8 +1250,8 @@ function onProfileMove(e) {
   t.setAttribute("x", cx > prof.W / 2 ? cx - 6 : cx + 6);
   t.setAttribute("text-anchor", cx > prof.W / 2 ? "end" : "start");
   const c = routes[selected].coords[i];
-  if (!hoverDot) hoverDot = L.circleMarker([c[0], c[1]], { radius: 7, color: "#fff", weight: 3, fillColor: COLORS[selected], fillOpacity: 1 }).addTo(map);
-  else hoverDot.setLatLng([c[0], c[1]]).setStyle({ fillColor: COLORS[selected] });
+  if (!hoverDot) hoverDot = L.circleMarker([c[0], c[1]], { radius: 7, color: "#fff", weight: 3, fillColor: colorOf(selected), fillOpacity: 1 }).addTo(map);
+  else hoverDot.setLatLng([c[0], c[1]]).setStyle({ fillColor: colorOf(selected) });
 }
 $("#profile").addEventListener("pointermove", onProfileMove);
 $("#profile").addEventListener("pointerleave", () => {
@@ -1168,6 +1299,8 @@ if (f) {
   setMode(f.mode);
   $("#sites").checked = f.sites !== false;
   $("#safe").checked = f.safe !== false;
+  $("#night").checked = !!f.night;
+  applyNight($("#night").checked);
   surface = f.surface || "all";
   [...$("#surface").children].forEach((x) => x.classList.toggle("on", x.dataset.v === surface));
 }
