@@ -2,8 +2,14 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Ma Boucle</title>
+<!-- Appli installable : le site est protégé par mot de passe, le manifeste doit être demandé avec les identifiants -->
+<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Ma Boucle">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' fill='%23fff'/%3E%3Crect x='4' y='10' width='32' height='20' rx='10' fill='none' stroke='%23FF4F00' stroke-width='4'/%3E%3Ccircle cx='13' cy='30' r='4.5' fill='%23111'/%3E%3C/svg%3E">
 <meta name="theme-color" content="#ffffff">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
@@ -99,9 +105,12 @@
   .hour .legend .rest b { color: var(--accent); }
   #profileBox { border-top: 1px solid var(--rule); }
   #profileBox .ph { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
-  #profileBox .ph span { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; }
-  #gpx { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; font-size: 13px; }
-  #gpx .icon { width: 15px; height: 15px; }
+  #profileBox .ph > span:first-child { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; }
+  #profileBox .acts { display: flex; }
+  #profileBox .acts button + button { border-left: 0; }
+  #gpx, #share { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; font-size: 13px; }
+  #gpx .icon, #share .icon { width: 15px; height: 15px; }
+  #grip { display: none; }
   #profile { width: 100%; height: 150px; display: block; touch-action: none; }
   footer { margin-top: auto; padding: 14px 22px 18px; font-size: 11px; color: var(--muted); border-top: 1px solid var(--line); }
   footer .sign { display: block; color: var(--ink); font-weight: 700; margin-bottom: 4px; }
@@ -119,15 +128,34 @@
   .halo.lamp { background: radial-gradient(circle, #fff 0 2px, rgba(255, 228, 130, .95) 3px, rgba(255, 205, 80, .45) 30%,
                rgba(255, 196, 60, 0) 70%); }
   .card .tag { color: var(--ci, #fff); }
+  /* Téléphone : carte plein écran, réglages et résultats dans un panneau qui glisse depuis le bas */
   @media (max-width: 760px) {
-    body { flex-direction: column-reverse; }
-    #map { height: 52vh; flex: none; }
-    #panel { width: 100%; height: auto; flex: 1; border-right: 0; border-top: 1px solid var(--rule); }
+    body { display: block; overflow: hidden; }
+    #map { position: fixed; inset: 0; height: auto; }
+    #panel { position: fixed; left: 0; right: 0; bottom: 0; z-index: 1100; width: 100%;
+             height: var(--sheet, 50dvh); max-height: calc(100dvh - 48px); border-right: 0; border-top: 1px solid var(--rule);
+             transition: height .25s cubic-bezier(.2, .8, .2, 1); overscroll-behavior: contain;
+             padding-bottom: env(safe-area-inset-bottom); }
+    #panel.drag { transition: none; }
+    #grip { display: block; position: sticky; top: 0; z-index: 3; height: 22px; flex: none; background: var(--panel);
+            touch-action: none; cursor: grab; }
+    #grip i { display: block; width: 44px; height: 4px; margin: 9px auto 0; background: var(--ink); }
+    header { padding: 2px 18px 12px; touch-action: none; }
+    h1 { font-size: 24px; }
+    header p { margin-top: 4px; }
+    section { padding: 12px 18px; }
+    footer { padding: 12px 18px 16px; }
+    input[type=text], input[type=number] { font-size: 16px; }   /* 16 px : iOS ne zoome pas sur le champ */
+    .seg button, .check { min-height: 40px; }
+    .check { align-items: center; }
+    .leaflet-bottom { bottom: var(--sheet-px, 0); transition: bottom .25s; }
+    .card, .group { scroll-margin-top: 30px; }
   }
 </style>
 </head>
 <body>
 <aside id="panel">
+  <div id="grip" aria-hidden="true"><i></i></div>
   <header>
     <div class="brand"><svg viewBox="0 0 40 24" aria-hidden="true"><rect x="2" y="2" width="36" height="20" rx="10" fill="none" stroke="#FF4F00" stroke-width="3.2"/><circle cx="12" cy="22" r="3.6" fill="#111"/></svg><h1>Ma Boucle</h1></div>
     <p>3 boucles de course à pied autour de ton point de départ</p>
@@ -183,7 +211,9 @@
   <section id="results"></section>
 
   <section id="profileBox" hidden>
-    <div class="ph"><span>Profil altimétrique</span><button id="gpx"><svg class="icon" viewBox="0 0 24 24"><path d="M12 3v12M6 10l6 6 6-6M4 21h16"/></svg>GPX</button></div>
+    <div class="ph"><span>Profil altimétrique</span><span class="acts">
+      <button id="share" title="Copier ou envoyer un lien vers cette boucle"><svg class="icon" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3.6-3.6a4 4 0 0 0-5.7-5.7L12 6.3M14 10a4 4 0 0 0-5.7 0l-3.6 3.6a4 4 0 0 0 5.7 5.7l1.6-1.6"/></svg>Lien</button>
+      <button id="gpx" title="Envoyer la trace à la montre ou à l'appli de course"><svg class="icon" viewBox="0 0 24 24"><path d="M12 3v12M6 10l6 6 6-6M4 21h16"/></svg>GPX</button></span></div>
     <svg id="profile"></svg>
   </section>
 
@@ -1078,7 +1108,10 @@ function select(i) {
   routeLayers.forEach((l, j) => l.setStyle(j === i ? { weight: 6, opacity: 1 } : { weight: 4, opacity: .7 }));
   routeLayers[i].bringToFront();
   map.invalidateSize();
-  map.fitBounds(routeLayers[i].getBounds().extend(start), { padding: [30, 30] });
+  if (phone()) {   // la boucle s'affiche au-dessus du panneau
+    if (sheetState === "mini") setSheet("mid");
+    map.fitBounds(routeLayers[i].getBounds().extend(start), { paddingTopLeft: [24, 24], paddingBottomRight: [24, sheetPx() + 24] });
+  } else map.fitBounds(routeLayers[i].getBounds().extend(start), { padding: [30, 30] });
   drawKm(routes[i], colorOf(i));
   drawRisk(routes[i]);
   drawLight(routes[i]);
@@ -1088,6 +1121,11 @@ function select(i) {
     .addTo(map).bindTooltip(routes[i].site ? escapeHtml(siteLabel(routes[i].site)) : "Départ proposé", { permanent: true, direction: "top", offset: [0, -8] });
   renderCards();
   drawProfile();
+  if (phone()) {   // la fiche choisie visible dans le panneau (après une génération, elle est sous le formulaire)
+    const card = $(`.card[data-i="${i}"]`), pb = panel.getBoundingClientRect(), cb = card?.getBoundingClientRect();
+    const head = card?.previousElementSibling?.classList.contains("group") ? card.previousElementSibling : card;
+    if (cb && (cb.top < pb.top + 22 || cb.bottom > pb.bottom)) head.scrollIntoView({ block: "start", behavior: "smooth" });
+  }
 }
 /** Tronçons à risque de la boucle sélectionnée : rouge plein si dangereux, pointillé si à risque. */
 function drawRisk(r) {
@@ -1214,7 +1252,7 @@ function renderCards() {
   $("#results").innerHTML = routes.map((r, i) => {
     const km = r.len / 1000;
     const min = km * pace[r.backyard ? "backyard" : "libre"] + r.asc / 600 * 60;   // +1 h pour 600 m de D+
-    const head = { site: "Départs pratiques", near: "Meilleures boucles à proximité" }[r.group];
+    const head = { site: "Départs pratiques", near: "Meilleures boucles à proximité", shared: "Boucle reçue par lien" }[r.group];
     const note = r.group === "site" && siteNote ? `<small>${escapeHtml(siteNote)}</small>` : "";
     const title = head && routes[i - 1]?.group !== r.group ? `<div class="group">${head}${note}</div>` : "";
     const where = r.site ? `<br><b class="site">${escapeHtml(siteLabel(r.site))}</b>${siteFeatures(r.site) ? ` · ${escapeHtml(siteFeatures(r.site))}` : ""}` : "";
@@ -1308,10 +1346,12 @@ $("#profile").addEventListener("pointerleave", () => {
 window.addEventListener("resize", () => { if (selected >= 0) drawProfile(); });
 
 /* ---------------- Export GPX ---------------- */
-$("#gpx").addEventListener("click", () => {
+const kmOf = (r) => (r.len / 1000).toFixed(r.backyard ? 2 : 1).replace(".", ",");
+const nameOf = (r, i) => `${r.backyard ? "Backyard" : "Boucle"} ${"ABCDEF"[i]} ${kmOf(r)} km`;
+/** Sur téléphone : le partage natif envoie le fichier à Garmin Connect, Strava…, sinon on le télécharge. */
+$("#gpx").addEventListener("click", async () => {
   const r = routes[selected]; if (!r) return;
-  const km = (r.len / 1000).toFixed(r.backyard ? 2 : 1).replace(".", ",");
-  const name = `${r.backyard ? "Backyard" : "Boucle"} ${"ABCDEF"[selected]} ${km} km`;
+  const name = nameOf(r, selected);
   const pts = r.coords.map((c) =>
     `<trkpt lat="${c[0].toFixed(6)}" lon="${c[1].toFixed(6)}">${c[2] != null ? `<ele>${c[2]}</ele>` : ""}</trkpt>`).join("\n");
   const gpx = `<?xml version="1.0" encoding="UTF-8"?>
@@ -1320,12 +1360,158 @@ $("#gpx").addEventListener("click", () => {
 <trk><name>${name}</name><type>running</type><trkseg>
 ${pts}
 </trkseg></trk></gpx>`;
+  const fileName = `boucle-${new Date().toISOString().slice(0, 10)}-${kmOf(r).replace(",", "-")}km.gpx`;
+  const file = new File([gpx], fileName, { type: "application/gpx+xml" });
+  if (touchDevice && navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: name }); return; }
+    catch (e) { if (e.name === "AbortError") return; }   // partage annulé : rien à faire
+  }
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([gpx], { type: "application/gpx+xml" }));
-  a.download = `boucle-${new Date().toISOString().slice(0, 10)}-${km.replace(",", "-")}km.gpx`;
+  a.href = URL.createObjectURL(file);
+  a.download = fileName;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 });
+
+/* ---------------- Lien partageable ---------------- */
+// Le tracé voyage dans l'adresse, après le # (jamais envoyé au serveur) : points simplifiés à 3 m près,
+// écarts successifs codés en entiers variables puis en base64 d'URL. Chaque point garde ses indications
+// (nature, risque, éclairage) : on ne simplifie qu'à l'intérieur des portions de mêmes indications.
+const touchDevice = matchMedia("(pointer: coarse)").matches;
+const flagsOf = (c) => (c[3] ? 1 : 0) | ((c[4] || 0) << 1) | ((c[5] || 0) << 3);
+function simplify(coords, tol = 3) {
+  const keep = new Uint8Array(coords.length);
+  const kx = 111320 * Math.cos(rad(coords[0][0])), ky = 110540;
+  const dp = (s, e) => {   // Douglas-Peucker entre s et e
+    const ax = coords[s][1] * kx, ay = coords[s][0] * ky, bx = coords[e][1] * kx, by = coords[e][0] * ky;
+    const L2 = (bx - ax) ** 2 + (by - ay) ** 2;
+    let far = -1, dmax = 1;   // écart rapporté à la tolérance : 3 m à plat, 1 m en altitude (pour garder le D+)
+    const za = coords[s][2], zb = coords[e][2];
+    for (let i = s + 1; i < e; i++) {
+      const px = coords[i][1] * kx, py = coords[i][0] * ky;
+      const t = L2 ? Math.max(0, Math.min(1, ((px - ax) * (bx - ax) + (py - ay) * (by - ay)) / L2)) : 0;
+      let d = Math.hypot(px - ax - t * (bx - ax), py - ay - t * (by - ay)) / tol;
+      if (za != null && zb != null && coords[i][2] != null) d = Math.max(d, Math.abs(coords[i][2] - (za + t * (zb - za))));
+      if (d > dmax) { dmax = d; far = i; }
+    }
+    if (far < 0) return;
+    keep[far] = 1; dp(s, far); dp(far, e);
+  };
+  let s = 0;
+  keep[0] = keep[coords.length - 1] = 1;
+  for (let i = 2; i <= coords.length; i++)
+    if (i === coords.length || flagsOf(coords[i]) !== flagsOf(coords[i - 1])) { keep[i - 1] = 1; dp(s, i - 1); s = i - 1; }
+  return coords.filter((_, i) => keep[i]);
+}
+function encodeRoute(coords) {
+  const bytes = [];
+  const put = (v) => { v = v < 0 ? -2 * v - 1 : 2 * v; do { let b = v & 127; v = Math.floor(v / 128); if (v) b |= 128; bytes.push(b); } while (v); };
+  let la = 0, lo = 0, el = 0;
+  for (const c of simplify(coords)) {
+    const nla = Math.round(c[0] * 1e5), nlo = Math.round(c[1] * 1e5), nel = Math.round(c[2] ?? el);
+    put(nla - la); put(nlo - lo); put(nel - el); bytes.push(flagsOf(c));
+    la = nla; lo = nlo; el = nel;
+  }
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function decodeRoute(txt) {
+  const bin = atob(txt.replace(/-/g, "+").replace(/_/g, "/"));
+  let k = 0;
+  const get = () => { let v = 0, m = 1, b; do { b = bin.charCodeAt(k++); v += (b & 127) * m; m *= 128; } while (b & 128); return v % 2 ? -(v + 1) / 2 : v / 2; };
+  const out = [];
+  let la = 0, lo = 0, el = 0;
+  while (k < bin.length) {
+    la += get(); lo += get(); el += get();
+    const f = bin.charCodeAt(k++);
+    out.push([la / 1e5, lo / 1e5, el, f & 1, (f >> 1) & 3, (f >> 3) & 3]);
+  }
+  return out;
+}
+$("#share").addEventListener("click", async () => {
+  const r = routes[selected]; if (!r) return;
+  const p = new URLSearchParams({ v: 1, b: encodeRoute(r.coords), a: Math.round(r.asc) });   // D+ tel qu'affiché (BRouter)
+  if (r.backyard) p.set("by", 1);
+  if (r.night) p.set("n", 1);
+  const url = `${location.origin}/#${p}`, title = `${nameOf(r, selected)} · Ma Boucle`;
+  if (touchDevice && navigator.share) {
+    try { await navigator.share({ title, url }); return; } catch (e) { if (e.name === "AbortError") return; }
+  }
+  try { await navigator.clipboard.writeText(url); status("Lien de la boucle copié."); }
+  catch { prompt("Lien de la boucle :", url); }
+});
+/** Ouverture d'un lien partagé : la boucle s'affiche telle quelle, sans recalcul. */
+function openShared() {
+  const p = new URLSearchParams(location.hash.slice(1));
+  if (!p.get("b")) return false;
+  history.replaceState(null, "", location.pathname);   // un rechargement repart des réglages habituels
+  let coords;
+  try { coords = decodeRoute(p.get("b")); } catch { coords = []; }
+  if (coords.length < 2) { status("Lien de boucle illisible.", true); return false; }
+  clearRoutes();
+  setStart(coords[0][0], coords[0][1]);
+  const r = analyse({ coords, ...measure(coords), group: "shared", backyard: p.get("by") === "1", night: p.get("n") === "1" });
+  const asc = parseInt(p.get("a"), 10);
+  if (asc >= 0) r.asc = asc;
+  if (r.night) applyNight(true);
+  routes = [r]; drawRoutes(); select(0);
+  return true;
+}
+
+/* ---------------- Panneau du téléphone ---------------- */
+// Trois hauteurs : « mini » (titre seul, la carte entière), « mid » (moitié), « full » (presque tout l'écran).
+// On le tire par la poignée ou le titre ; un simple toucher l'ouvre ou le replie.
+const phoneMq = matchMedia("(max-width: 760px)");
+const phone = () => phoneMq.matches;
+const panel = $("#panel");
+let sheetState = "mid";
+function sheetHeights() {
+  const H = innerHeight;
+  return { mini: $("#grip").offsetHeight + panel.querySelector("header").offsetHeight + 1,
+    mid: Math.round(H * 0.5), full: H - 48 };
+}
+const sheetPx = () => (phone() ? panel.getBoundingClientRect().height : 0);
+function setSheet(state, px) {
+  if (!phone()) return;
+  if (state) sheetState = state;
+  const h = px ?? sheetHeights()[sheetState];
+  panel.style.setProperty("--sheet", `${h}px`);
+  document.documentElement.style.setProperty("--sheet-px", `${h}px`);
+  if (sheetState === "mini" && px == null) panel.scrollTop = 0;
+}
+let drag = null;
+for (const el of [$("#grip"), panel.querySelector("header")]) {
+  el.addEventListener("pointerdown", (e) => {
+    if (!phone()) return;
+    drag = { y: e.clientY, h: panel.getBoundingClientRect().height, moved: false };
+    el.setPointerCapture(e.pointerId); panel.classList.add("drag");
+  });
+  el.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    const dy = e.clientY - drag.y;
+    if (Math.abs(dy) > 6) drag.moved = true;
+    const hs = sheetHeights();
+    if (drag.moved) setSheet(null, Math.max(hs.mini, Math.min(hs.full, drag.h - dy)));
+  });
+  const end = () => {
+    if (!drag) return;
+    panel.classList.remove("drag");
+    const hs = sheetHeights(), h = panel.getBoundingClientRect().height;
+    if (!drag.moved) setSheet(sheetState === "mini" ? "mid" : sheetState === "mid" ? "full" : "mini");
+    else setSheet(Object.keys(hs).reduce((a, b) => Math.abs(hs[a] - h) < Math.abs(hs[b] - h) ? a : b));
+    drag = null;
+  };
+  el.addEventListener("pointerup", end);
+  el.addEventListener("pointercancel", end);
+}
+$("#q").addEventListener("focus", () => { if (sheetState !== "full") setSheet("full"); });
+$("#sugg").addEventListener("click", () => setSheet("mid"));
+map.on("click", () => { if (sheetState === "full") setSheet("mid"); });
+phoneMq.addEventListener("change", () => { if (phone()) setSheet(); else document.documentElement.style.removeProperty("--sheet-px"); });
+addEventListener("resize", () => { if (phone() && !drag) setSheet(); });
+setSheet("mid");
+
+/* ---------------- Appli installable ---------------- */
+if ("serviceWorker" in navigator && isSecureContext) navigator.serviceWorker.register("/sw.js").catch(() => {});
 
 /* ---------------- Utilitaires ---------------- */
 function status(msg, err = false) { const s = $("#status"); s.textContent = msg; s.classList.toggle("err", err); }
@@ -1353,7 +1539,8 @@ if (f) {
 }
 showDist();
 const s = store.get("start");
-if (s) { setStart(s.lat, s.lon, s.label); map.setView([s.lat, s.lon], 14); }
+if (!openShared() && s) { setStart(s.lat, s.lon, s.label); map.setView([s.lat, s.lon], 14); }
+addEventListener("hashchange", openShared);   // lien ouvert alors que l'appli l'est déjà
 </script>
 </body>
 </html>

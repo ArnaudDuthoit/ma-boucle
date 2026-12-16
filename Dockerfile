@@ -19,8 +19,9 @@ RUN mkdir -p /data/app /data/segments4 /data/custom \
  && find /data/app -name '*.apk' -delete
 
 WORKDIR /app
-COPY serveur.py index.html ./
+COPY serveur.py index.html manifest.webmanifest sw.js ./
 COPY profils ./profils
+COPY icons ./icons
 
 RUN useradd --system --home /data ma-boucle && chown -R ma-boucle /data /app
 USER ma-boucle

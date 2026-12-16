@@ -63,15 +63,24 @@ Reste à faire :
   absents à Glageon, Avesnes et Liessies.
 - Piste : jeux de données d'éclairage public sur data.gouv.fr (couverture inégale).
 
-## 4. Pack téléphone — à faire (en cours)
+## 4. Pack téléphone — fait (première version)
 
 Depuis la mise en ligne sur boucle.arnaudduthoit.fr, l'outil sert surtout sur téléphone.
 
-- Appli installable (PWA) : manifeste, icône, ouverture plein écran depuis l'écran d'accueil, page gardée en cache.
-- GPX envoyé directement : partage natif du téléphone (`navigator.share` avec fichier) vers Garmin Connect,
-  Strava ou l'appli de la montre ; téléchargement classique en secours.
-- Lien partageable : départ et tracé de la boucle encodés dans l'adresse, pour la rouvrir ou l'envoyer.
-- Mise en page mobile : carte plein écran, réglages et résultats dans un panneau qui glisse depuis le bas.
+- Appli installable (PWA) : `manifest.webmanifest`, icônes, `sw.js`. La page passe par le réseau d'abord
+  (toujours à jour) ; hors réseau, la dernière copie s'ouvre (le calcul, lui, demande le réseau).
+- GPX : sur téléphone, le bouton passe par le partage natif (`navigator.share` avec fichier) quand le navigateur
+  l'accepte pour un .gpx ; sinon, téléchargement classique.
+- Bouton « Lien » : le tracé voyage dans l'adresse après le `#` (jamais envoyé au serveur), simplifié à 3 m près
+  et 1 m d'altitude, avec ses indications par point (nature, risque, éclairage) et le D+ : 650 à 750 caractères
+  pour une boucle backyard. Ouvert, il réaffiche la boucle sans recalcul.
+- Mise en page mobile : carte plein écran, panneau à trois hauteurs (titre seul, moitié, presque plein écran)
+  qu'on tire par la poignée ou qu'on ouvre d'un toucher ; la boucle choisie se cale au-dessus du panneau.
+
+Reste à faire :
+- Vérifier sur un vrai téléphone : Chrome sur Android peut refuser le partage d'un fichier .gpx
+  (liste de types restreinte) ; dans ce cas il retombe sur le téléchargement.
+- Le site est protégé par mot de passe : le destinataire d'un lien doit le connaître.
 
 ## 5. Mémoire des boucles — à faire
 

@@ -11,6 +11,7 @@ import http.server
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -40,7 +41,14 @@ def lieux():
     return _lieux["data"]
 
 
+PUBLIC = {"/", "/favicon.ico", "/manifest.webmanifest", "/sw.js"}   # appli installable (PWA)
+ICON = re.compile(r"/icons/[a-z0-9-]+\.png")
+
+
 class Handler(http.server.SimpleHTTPRequestHandler):
+    extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map,
+                      ".webmanifest": "application/manifest+json", ".js": "text/javascript"}
+
     def end_headers(self):
         self.send_header("Cache-Control", "no-cache")   # toujours la dernière version de la page
         super().end_headers()
@@ -61,7 +69,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.relay_brouter(url.query)
         if url.path == "/lieux":
             return self.serve_lieux(url.query)
-        if url.path == "/" or url.path.startswith("/index.html") or url.path == "/favicon.ico":
+        if url.path in PUBLIC or url.path.startswith("/index.html") or ICON.fullmatch(url.path):
             return super().do_GET()
         self.send_error(404)   # rien d'autre n'est servi (ni le code, ni les données brutes)
 

@@ -8,6 +8,8 @@ Générateur de boucles de course à pied, en local : on choisit un départ, une
 - **Routes sûres** : évite les routes fréquentées ou rapides sans trottoir connu, et signale en rouge les tronçons à risque restants.
 - **Course de nuit** : privilégie les rues de bourg, probablement éclairées, et affiche une estimation de l'éclairage de chaque boucle.
 - **Départs proches** : si le départ choisi ne donne pas de bonne boucle, l'appli en cherche dans un rayon de 2 km.
+- **Sur téléphone** : appli installable sur l'écran d'accueil, carte plein écran avec un panneau qui glisse depuis le bas,
+  GPX envoyé par le partage du téléphone (Garmin Connect, Strava…) et lien qui rouvre une boucle telle quelle.
 
 ## Installation (Windows)
 
@@ -36,6 +38,7 @@ Marche à suivre : [deploiement/DEPLOIEMENT.md](deploiement/DEPLOIEMENT.md).
 |---|---|
 | `index.html` | Toute l'appli (carte Leaflet, génération des boucles, profil, GPX) |
 | `serveur.py` | Sert la page, lance BRouter (127.0.0.1:17777) et le relaie sur `/brouter` ; lieux OSM sur `/lieux` |
+| `manifest.webmanifest`, `sw.js`, `icons/` | Appli installable (PWA) : nom, icônes, copie de la page pour l'ouvrir hors réseau |
 | `profils/` | Profils de routage adaptés à la course (route, mixte, trail) |
 | `installer.py` | Télécharge Java, BRouter et les cartes ; `--lieux` : extrait OSM et lieux utiles |
 | `lieux.py` | Tire d'un extrait OSM les lampadaires, toilettes, points d'eau… (`brouter/lieux.json`, servi sur `/lieux`) |
