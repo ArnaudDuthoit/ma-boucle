@@ -12,7 +12,7 @@
   :root {
     --bg: #ffffff; --panel: #ffffff; --tint: #f7f7f8; --ink: #111111; --muted: #6b6b70;
     --line: #d9d9de; --rule: #111111; --accent: #ff4f00; --accent-ink: #ffffff;
-    --font: "Helvetica Neue", Helvetica, Arial, sans-serif;
+    --font: "Helvetica Neue", Helvetica, Arial, sans-serif; --danger: #c8102e;
   }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
@@ -84,6 +84,7 @@
   .card .s { grid-column: 2; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
   .card .s b { color: var(--ink); }
   .site { color: var(--ink); }
+  .risk { color: var(--danger); font-weight: 700; }
   .use { padding: 3px 8px; font-size: 12px; margin-left: 4px; }
   /* Barre de l'heure (backyard) : course en noir, repos en orange, repères tous les quarts d'heure */
   .hour { grid-column: 2; margin-top: 8px; }
@@ -154,6 +155,9 @@
       <button data-v="trail">Trail</button>
     </div>
 
+    <label class="check"><input type="checkbox" id="safe" checked>
+      Éviter les routes à risque (fréquentées ou rapides, sans trottoir connu)</label>
+
     <div class="grid2">
       <div><label for="dplus">D+ visé (m)</label><input id="dplus" type="number" min="0" step="10" placeholder="libre"></div>
       <div><label for="pace" id="paceLabel">Allure (min/km)</label><input id="pace" type="text" value="6:00" title="Allure en minutes par kilomètre, par exemple 7:30"></div>
@@ -213,6 +217,7 @@ let start = null, startMarker = null;
 let routes = [], selected = -1, routeLayers = [], kmLayer = L.layerGroup().addTo(map), hoverDot = null;
 let abortCtl = null, altMarker = null, siteNote = "";
 const sitesLayer = L.layerGroup().addTo(map);
+const riskLayer = L.layerGroup().addTo(map);
 
 map.on("click", (e) => setStart(e.latlng.lat, e.latlng.lng));
 
@@ -247,13 +252,52 @@ function suggestion(f) {
     lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], admin: p.type === "municipality" ||
       commune || cats.includes("lieu-dit habité") };
 }
-/** Un même lieu revient sous plusieurs fiches IGN (commune, lieu-dit, adresse) : on n'en garde qu'une. */
+// Photon (OpenStreetMap) complète l'IGN pour les lieux nommés qu'il ne connaît pas (parcs, bois, sites…).
+const PHOTON = "https://photon.komoot.io/api/";
+const OSM_KIND = { park: "Parc", garden: "Jardin", nature_reserve: "Réserve naturelle", forest: "Forêt", wood: "Bois",
+  lake: "Lac", water: "Plan d'eau", reservoir: "Retenue", river: "Cours d'eau", stream: "Ruisseau", peak: "Sommet",
+  viewpoint: "Point de vue", parking: "Parking", stadium: "Stade", sports_centre: "Centre sportif", pitch: "Terrain de sport",
+  track: "Piste d'athlétisme", picnic_site: "Aire de pique-nique", camp_site: "Camping", monastery: "Abbaye",
+  castle: "Château", ruins: "Ruines", attraction: "Site touristique", museum: "Musée", church: "Église",
+  station: "Gare", townhall: "Mairie", school: "École", playground: "Aire de jeux", marketplace: "Place du marché",
+  bus_stop: "Arrêt de bus", restaurant: "Restaurant", cafe: "Café", bar: "Bar", gift: "Boutique", supermarket: "Supermarché",
+  bakery: "Boulangerie", pharmacy: "Pharmacie", hotel: "Hôtel", theme_park: "Parc de loisirs", water_park: "Parc aquatique" };
+const norm = (t) => (t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+  .replace(/[-'’]/g, " ").replace(/\s+/g, " ").trim();
+
+function photonSuggestion(f) {
+  const p = f.properties, [lon, lat] = f.geometry.coordinates;
+  if (!p.name && !p.street) return null;
+  const where = [p.postcode, p.city || p.name].filter(Boolean).join(" ");
+  const admin = p.type === "city" || /^(city|town|village|municipality)$/.test(p.osm_value);
+  if (admin) return { label: p.name, detail: ["Commune", where, p.county].filter(Boolean).join(" · "),
+    city: p.name, lat, lon, admin: true };
+  if (p.type === "house" && p.housenumber)
+    return { label: `${p.housenumber} ${p.street} ${where}`, detail: "Adresse", city: p.city, lat, lon };
+  if (p.type === "street") return { label: `${p.name} ${where}`, detail: "Voie", city: p.city, lat, lon };
+  const kind = OSM_KIND[p.osm_value] || cap((p.osm_value || "lieu").replace(/_/g, " "));
+  return { label: p.name, detail: [kind, [p.postcode, p.city].filter(Boolean).join(" ")].filter(Boolean).join(" · "),
+    city: p.city || "", lat, lon, admin: /^(hamlet|locality|suburb|neighbourhood)$/.test(p.osm_value) };
+}
+
+/** Part des mots tapés (3 lettres ou plus, hors « de », « la »…) retrouvés dans la suggestion. */
+function relevance(it, q) {
+  const words = norm(q).split(/[^a-z0-9]+/).filter((w) => w.length >= 3 && !/^(des|les|sur|aux)$/.test(w));
+  if (!words.length) return 0;
+  const text = norm(`${it.label} ${it.city} ${it.detail}`);
+  return words.filter((w) => text.includes(w)).length / words.length;
+}
+
+/** Un même lieu revient sous plusieurs fiches (IGN : commune, lieu-dit, adresse ; et OSM) : on n'en garde qu'une. */
 function dedupe(items) {
-  const norm = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
   const out = [];
   for (const it of items) {
-    const twin = out.find((o) => norm(o.label) === norm(it.label) && norm(o.city) === norm(it.city) &&
-      hav([o.lat, o.lon], [it.lat, it.lon]) < (o.admin || it.admin ? 6000 : o.detail === it.detail ? 1500 : 150));
+    // Même nom : même lieu s'il est dans la même commune et assez proche, ou à moins de 1,5 km
+    // (un lac ou une forêt peut être rattaché à des communes différentes selon la source)
+    const twin = out.find((o) => norm(o.label) === norm(it.label) && (() => {
+      const d = hav([o.lat, o.lon], [it.lat, it.lon]);
+      return d < 1500 || (norm(o.city) === norm(it.city) && d < (o.admin || it.admin ? 6000 : o.detail === it.detail ? 1500 : 150));
+    })());
     if (!twin) out.push(it);
     else if (it.detail.startsWith("Commune") && !twin.detail.startsWith("Commune")) Object.assign(twin, it);
   }
@@ -267,11 +311,17 @@ $("#q").addEventListener("input", (e) => {
     const c = map.getCenter();
     const near = map.getZoom() > 8 ? `&lat=${c.lat}&lon=${c.lng}` : "";
     const seq = ++suggSeq;
+    const get = (url, ms) => fetch(url, { signal: AbortSignal.timeout(ms) }).then((r) => r.ok ? r.json() : null).catch(() => null);
+    const [ign, osm] = await Promise.all([
+      get(`${GEO}/search/?q=${encodeURIComponent(q)}&autocomplete=1&limit=10&index=address,poi${near}`, 5000),
+      get(`${PHOTON}?q=${encodeURIComponent(q)}&limit=8&lang=fr${near}`, 2500)]);
+    if (seq !== suggSeq) return;   // réponse dépassée par une frappe plus récente
     try {
-      const r = await fetch(`${GEO}/search/?q=${encodeURIComponent(q)}&autocomplete=1&limit=10&index=address,poi${near}`);
-      const j = await r.json();
-      if (seq !== suggSeq) return;   // réponse dépassée par une frappe plus récente
-      const items = dedupe(j.features.map(suggestion)).slice(0, 6);
+      const all = [...(ign?.features || []).map(suggestion),
+        ...(osm?.features || []).filter((f) => /^(FR|BE)$/.test(f.properties.countrycode)).map(photonSuggestion).filter(Boolean)];
+      // Les suggestions qui reprennent le plus de mots tapés d'abord ; à égalité, l'ordre IGN puis OSM
+      const ranked = all.map((it, i) => ({ it, r: relevance(it, q), i })).sort((a, b) => b.r - a.r || a.i - b.i).map((x) => x.it);
+      const items = dedupe(ranked).slice(0, 6);
       // Vrais homonymes (deux oratoires…) : la distance au centre de la carte les distingue
       const twins = items.filter((it) => items.some((o) => o !== it && o.label === it.label && o.detail === it.detail));
       for (const it of twins)
@@ -352,11 +402,12 @@ $("#mode").addEventListener("click", (e) => {
 });
 $("#dplus").addEventListener("change", saveForm);
 $("#sites").addEventListener("change", saveForm);
+$("#safe").addEventListener("change", saveForm);
 $("#pace").addEventListener("change", () => {
   paces[mode] = $("#pace").value.trim() || paces[mode];
   saveForm(); if (routes.length) renderCards();
 });
-function saveForm() { store.set("form", { mode, sites: $("#sites").checked, dist: distEl.value, surface, dplus: $("#dplus").value, paces }); }
+function saveForm() { store.set("form", { mode, sites: $("#sites").checked, safe: $("#safe").checked, dist: distEl.value, surface, dplus: $("#dplus").value, paces }); }
 /** Allure en minutes par km du mode demandé (6:00 ou 7:30 si la saisie est illisible). */
 function paceMin(m = mode) {
   const x = paces[m].match(/^(\d+)(?:[:'h,.](\d{1,2}))?$/);
@@ -393,9 +444,10 @@ function waypoints(t, D, start) {
 }
 
 /* ---------------- Routage BRouter ---------------- */
-async function brouter(pts, profile, signal) {
+async function brouter(pts, profile, signal, avoidRisk = true) {
   const ll = pts.map((p) => `${p[1].toFixed(6)},${p[0].toFixed(6)}`).join("|");
-  const url = `${BROUTER}?lonlats=${ll}&profile=${profile}&alternativeidx=0&format=geojson`;
+  const url = `${BROUTER}?lonlats=${ll}&profile=${profile}&alternativeidx=0&format=geojson` +
+    `&profile:avoid_risk=${avoidRisk ? 1 : 0}`;
   let res;
   try { res = await fetch(url, { signal }); }
   catch (e) { if (!signal?.aborted) e.offline = true; throw e; }
@@ -415,7 +467,25 @@ async function brouter(pts, profile, signal) {
   m.asc = m0.asc > 0 ? Math.round(api * Math.min(1, m.asc / m0.asc)) : Math.round(api * m.len / m0.len);
   return { coords, ...m, cut: 1 - m.len / m0.len };
 }
-/** c[3] = true si le segment qui arrive au point c est « nature ». */
+/**
+ * Risque d'une voie pour un coureur, d'après ses tags OSM : 0 (rien), 2 (à risque), 3 (dangereuse).
+ * Même règle que road_risk dans profils/course-*.brf : type de route + trafic estimé par BRouter
+ * + vitesse limite ; éclairage = indice d'agglomération ; trottoir, bas-côté ou 30 km/h = protégé.
+ */
+function roadRisk(tags = "") {
+  const g = (k) => (tags.match(new RegExp(`(?:^| )${k}=([^ ]+)`)) || [])[1] || "";
+  const hw = g("highway");
+  const base = /^(trunk|primary)(_link)?$/.test(hw) ? 3 : /^secondary(_link)?$/.test(hw) ? 2
+    : /^tertiary(_link)?$/.test(hw) ? 1.5 : hw === "unclassified" ? 1 : 0;
+  if (!base || /^(both|left|right|yes|separate)$/.test(g("sidewalk")) || /^(yes|both|left|right)$/.test(g("shoulder"))
+    || /^(10|20|30)$/.test(g("maxspeed"))) return 0;
+  const t = +g("estimated_traffic_class") || 0, ms = g("maxspeed");
+  const v = base + (t >= 5 ? 2 : t >= 3 ? 1 : 0)
+    + (/^(70|80|90|100|110|120|130|rural)$/.test(ms) ? 1 : /^(40|50|urban)$/.test(ms) ? -1 : 0)
+    + (g("lit") === "yes" ? -1 : 0);
+  return v >= 3 ? 3 : v >= 2 ? 2 : 0;
+}
+/** c[3] = true si le segment qui arrive au point c est « nature » ; c[4] = son risque routier. */
 function tagNature(coords, messages) {
   const head = messages[0], iLon = head.indexOf("Longitude"), iLat = head.indexOf("Latitude"), iT = head.indexOf("WayTags");
   const rows = messages.slice(1);
@@ -423,6 +493,7 @@ function tagNature(coords, messages) {
   for (const c of coords.slice(1)) {
     const row = rows[Math.min(k, rows.length - 1)];
     c[3] = row ? isNature(row[iT]) : false;
+    c[4] = row ? roadRisk(row[iT]) : 0;
     // chaque ligne de messages se termine sur le point qu'elle indique
     if (row && Math.abs(row[iLon] / 1e6 - c[1]) < 2e-6 && Math.abs(row[iLat] / 1e6 - c[0]) < 2e-6) k++;
   }
@@ -447,10 +518,11 @@ function trimSpurs(coords, maxHook = 400) {
   return st.map((x) => x.c);
 }
 function measure(coords) {
-  let len = 0, nat = 0;
+  let len = 0, nat = 0, riskHigh = 0, riskMed = 0;
   for (let i = 1; i < coords.length; i++) {
     const d = hav(coords[i - 1], coords[i]);
     len += d; if (coords[i][3]) nat += d;
+    if (coords[i][4] === 3) riskHigh += d; else if (coords[i][4] === 2) riskMed += d;
   }
   // D+ avec seuil de 10 m pour ignorer le bruit des altitudes
   let asc = 0, ref = null;
@@ -459,7 +531,8 @@ function measure(coords) {
     if (ref == null || c[2] < ref) ref = c[2];
     else if (c[2] - ref > 10) { asc += c[2] - ref - 10; ref = c[2] - 10; }
   }
-  return { len: Math.round(len), asc: Math.round(asc), natPct: len ? nat / len : 0 };
+  return { len: Math.round(len), asc: Math.round(asc), natPct: len ? nat / len : 0,
+    riskHigh: Math.round(riskHigh), riskMed: Math.round(riskMed) };
 }
 function isNature(tags = "") {
   const g = (k) => (tags.match(new RegExp(`(?:^| )${k}=([^ ]+)`)) || [])[1] || "";
@@ -693,6 +766,7 @@ async function generate() {
   const maxIter = by ? BACKYARD.iter : MAX_ITER;
   const cands = [], learned = [];
   const wantSites = by && $("#sites").checked;
+  const avoidRisk = $("#safe").checked;
   const sitesP = wantSites ? findSites(origin, ctl.signal).catch(() => null) : null;
   let used = 0, limited = false, lastReq = 0, deadline = Date.now() + PHASE_MS;
 
@@ -702,7 +776,9 @@ async function generate() {
 
   const isOwn = (r) => !r.site && distFrom(origin, r) <= 150;
   const atSite = (r) => r.site && distFrom(r.site.pt, r) <= 150;
-  const isGood = (r) => r.err <= maxErr && r.overlap <= GOOD_OVERLAP;
+  // Avec l'évitement : une boucle dont plus de 20 % du parcours est à risque (dangereux x3) n'est pas « bonne »
+  const riskOk = (r) => !avoidRisk || (3 * r.riskHigh + r.riskMed) <= 0.2 * r.len;
+  const isGood = (r) => r.err <= maxErr && r.overlap <= GOOD_OVERLAP && riskOk(r);
   const add = (r, site) => {
     r.site = site; r.err = Math.abs(r.len - D) / D; r.backyard = by;
     r.tooFar = by && r.err > maxErr;
@@ -713,6 +789,8 @@ async function generate() {
     if (target != null) v += Math.min(Math.abs(r.asc - target) / Math.max(target, 60), 2) * 1.2;
     if (terrain === "trail") v += (1 - r.natPct) * 0.8;
     if (terrain === "road") v += r.natPct * 0.8;
+    // Mètres à risque (les dangereux comptent triple) : 100 m dangereux sur 6,7 km ≈ 0,27 point
+    if (avoidRisk && r.len) v += 6 * (3 * r.riskHigh + r.riskMed) / r.len;
     return v;
   };
   const pick = (list, n, taken = []) => {
@@ -727,7 +805,7 @@ async function generate() {
     const at = Math.max(Date.now(), lastReq + REQ_GAP); lastReq = at;
     await new Promise((ok) => setTimeout(ok, at - Date.now()));
     if (limited || ctl.signal.aborted) throw Object.assign(new Error("arrêt"), { limited });
-    return brouter(pts, profile, AbortSignal.any([ctl.signal, AbortSignal.timeout(REQ_TIMEOUT)]));
+    return brouter(pts, profile, AbortSignal.any([ctl.signal, AbortSignal.timeout(REQ_TIMEOUT)]), avoidRisk);
   }
 
   /** Cherche des boucles depuis `from` dans `n` directions. */
@@ -804,9 +882,10 @@ async function generate() {
   // 3. Au plus 3 boucles d'ici, puis jusqu'à 3 d'ailleurs si elles sont meilleures
   const ownList = cands.filter(isOwn);
   const own = pick(ownList.filter(isGood), 3);
-  own.push(...pick(ownList.filter((r) => !isGood(r)), 3 - own.length, own));
+  // Compléter avec des boucles imparfaites (distance, doublons), jamais avec des boucles trop risquées
+  own.push(...pick(ownList.filter((r) => !isGood(r) && riskOk(r)), 3 - own.length, own));
   const ref = own.length ? score(own[0]) : Infinity;
-  const elsewhere = cands.filter((r) => !r.site && !isOwn(r) && distFrom(origin, r) <= NEARBY.radius);
+  const elsewhere = cands.filter((r) => !r.site && !isOwn(r) && riskOk(r) && distFrom(origin, r) <= NEARBY.radius);
   // S'éloigner de 1 km « coûte » 0,1 point ; une bonne boucle passe d'office
   // devant un départ qui n'en offre aucune.
   const near = pick(elsewhere.filter((r) => score(r) + distFrom(origin, r) / 10000 < ref ||
@@ -824,10 +903,29 @@ async function generate() {
   shownNear.forEach((r) => { r.group = "near"; });
   [...siteRoutes, ...shownNear].forEach((r) => { r.away = distFrom(origin, r); r.dir = compass(origin, r.coords[0]); });
   routes = [...own, ...siteRoutes, ...shownNear];
+  // Pourquoi un lieu pratique n'a donné aucune boucle : la première raison qui écarte toutes ses boucles
+  const siteWhy = (site) => {
+    const list = cands.filter((r) => r.site === site && atSite(r) && r.err <= maxErr);
+    if (!list.length) return "distance";
+    if (!list.some((r) => r.overlap <= GOOD_OVERLAP)) return "doublons";
+    return "risque";
+  };
+  const WHY = { distance: "le réseau de chemins ne permet pas d'obtenir la bonne distance",
+    doublons: "les boucles repassent trop par le même chemin", risque: "les boucles empruntent des routes à risque" };
+  const noSiteRoute = () => {
+    const whys = [...new Set(found.sites.map(siteWhy))];
+    const km = found.sites.map((x) => (x.dist / 1000).toLocaleString("fr-FR", { maximumFractionDigits: 1 }));
+    const n = found.sites.length;
+    const list = km.length > 1 ? `${km.slice(0, -1).join(", ")} et ${km.at(-1)}` : km[0];
+    return `${n === 1 ? "1 lieu pratique trouvé" : `${n} lieux pratiques trouvés`} (à ${list} km), ` +
+      `mais aucune boucle correcte depuis ${n === 1 ? "lui" : "eux"} : ${whys.map((w) => WHY[w]).join(" ; ")}.` +
+      // L'évitement change aussi les itinéraires calculés (détours) : il peut être la vraie cause
+      (avoidRisk ? " Sans « Éviter les routes à risque », d'autres boucles peuvent devenir possibles." : "");
+  };
   siteNote = !wantSites ? "" : !found || (!found.sites.length && !found.ign && !found.osm)
     ? "Lieux pratiques indisponibles : l'IGN et OpenStreetMap ne répondent pas."
     : !found.sites.length ? "Aucun parking ou lieu pratique trouvé à moins de 3 km."
-    : !siteRoutes.length ? `${found.sites.length} lieux pratiques trouvés, mais aucune boucle correcte depuis eux.`
+    : !siteRoutes.length ? noSiteRoute()
     : !found.osm ? "Toilettes et points d'eau non vérifiés (OpenStreetMap ne répond pas)." : "";
   await nameSites(siteRoutes.map((r) => r.site));
   if (ctl.signal.aborted) return;
@@ -853,7 +951,7 @@ function compass(a, b) {
 }
 function clearRoutes() {
   routeLayers.forEach((l) => l.remove()); routeLayers = [];
-  kmLayer.clearLayers(); sitesLayer.clearLayers(); siteNote = ""; altMarker?.remove(); altMarker = null; hoverDot?.remove(); hoverDot = null;
+  kmLayer.clearLayers(); sitesLayer.clearLayers(); riskLayer.clearLayers(); siteNote = ""; altMarker?.remove(); altMarker = null; hoverDot?.remove(); hoverDot = null;
   routes = []; selected = -1; prof = null;
   $("#results").innerHTML = ""; $("#profileBox").hidden = true;
 }
@@ -881,12 +979,32 @@ function select(i) {
   map.invalidateSize();
   map.fitBounds(routeLayers[i].getBounds().extend(start), { padding: [30, 30] });
   drawKm(routes[i], COLORS[i]);
+  drawRisk(routes[i]);
   altMarker?.remove(); altMarker = null;
   if (routes[i].away) altMarker = L.circleMarker(routes[i].coords[0].slice(0, 2),
     { radius: 9, color: "#fff", weight: 3, fillColor: COLORS[i], fillOpacity: 1 })
     .addTo(map).bindTooltip(routes[i].site ? escapeHtml(siteLabel(routes[i].site)) : "Départ proposé", { permanent: true, direction: "top", offset: [0, -8] });
   renderCards();
   drawProfile();
+}
+/** Tronçons à risque de la boucle sélectionnée : rouge plein si dangereux, pointillé si à risque. */
+function drawRisk(r) {
+  riskLayer.clearLayers();
+  let run = null;
+  const flush = () => {
+    if (run && run.pts.length > 1) L.polyline(run.pts, { color: "#c8102e", weight: 5, opacity: .95,
+      dashArray: run.level === 3 ? null : "6 6", interactive: false })
+      .addTo(riskLayer);
+    run = null;
+  };
+  for (let i = 1; i < r.coords.length; i++) {
+    const lvl = r.coords[i][4] || 0;
+    if (!lvl || (run && run.level !== lvl)) flush();
+    if (!lvl) continue;
+    if (!run) run = { level: lvl, pts: [r.coords[i - 1].slice(0, 2)] };
+    run.pts.push(r.coords[i].slice(0, 2));
+  }
+  flush();
 }
 function drawKm(r, color) {
   kmLayer.clearLayers();
@@ -910,6 +1028,7 @@ function restText(min) {
   return `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, "0")} s`;
 }
 /** Barre de l'heure : part de course et part de repos sur 60 minutes. */
+const fmtM = (m) => m >= 1000 ? `${(m / 1000).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} km` : `${Math.round(m / 10) * 10} m`;
 function hourBar(min) {
   const mmss = (m) => `${Math.floor(m)}:${String(Math.round((m % 1) * 60)).padStart(2, "0")}`.replace(/:60$/, ":59");
   if (min > 60) return `<div class="hour"><div class="track over"></div>
@@ -928,10 +1047,13 @@ function renderCards() {
     const where = r.site ? `<br><b class="site">${escapeHtml(siteLabel(r.site))}</b>${siteFeatures(r.site) ? ` · ${escapeHtml(siteFeatures(r.site))}` : ""}` : "";
     const kmTxt = km.toLocaleString("fr-FR", { minimumFractionDigits: r.backyard ? 2 : 1, maximumFractionDigits: r.backyard ? 2 : 1 });
     const stats = `${Math.round(r.asc)} m D+ · ≈ ${fmtTime(min)} · ${Math.round(r.natPct * 100)} % nature · ${Math.round(r.overlap * 100)} % en double`;
+    const risk = r.riskHigh + r.riskMed;
+    const riskTxt = risk ? `<br><span class="risk">Routes à risque : ${fmtM(risk)}${r.riskHigh ? `, dont ${fmtM(r.riskHigh)} dangereuses` : ""}</span>`
+      : "<br>Aucune route à risque connue";
     const far = r.tooFar ? `<br><b>Hors tolérance : ${r.len > BACKYARD.dist ? "+" : "−"}${Math.abs(r.len - BACKYARD.dist)} m</b>` : "";
     return `${title}<div class="card ${i === selected ? "on" : ""}" style="--c:${COLORS[i]}" data-i="${i}">
       <span class="tag">${"ABCDEF"[i]}</span><span class="t">${kmTxt}<small>km</small></span>
-      <span class="s">${stats}${far}${where}${r.away ? `<br>Départ à ${r.away} m (${r.dir}) <button class="use" data-use="${i}">Partir d'ici</button>` : ""}</span>
+      <span class="s">${stats}${riskTxt}${far}${where}${r.away ? `<br>Départ à ${r.away} m (${r.dir}) <button class="use" data-use="${i}">Partir d'ici</button>` : ""}</span>
       ${r.backyard ? hourBar(min) : ""}
     </div>`;
   }).join("");
@@ -1045,6 +1167,7 @@ if (f) {
   Object.assign(paces, f.paces || (f.pace ? { libre: f.pace } : {}));   // ancienne allure unique = mode Libre
   setMode(f.mode);
   $("#sites").checked = f.sites !== false;
+  $("#safe").checked = f.safe !== false;
   surface = f.surface || "all";
   [...$("#surface").children].forEach((x) => x.classList.toggle("on", x.dataset.v === surface));
 }

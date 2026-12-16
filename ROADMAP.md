@@ -15,15 +15,26 @@ Reste à faire :
 - Le nombre de places est estimé d'après la surface (25 m² par place) : il peut être surestimé.
 - Avec beaucoup de lieux difficiles, la recherche peut prendre jusqu'à 10 à 11 s.
 
-## 2. Éviter les routes dangereuses
+## 2. Éviter les routes dangereuses — fait (première version)
 
-Exemples : départementales sans trottoir ni bas-côté, routes rapides ou très fréquentées.
+Mesure préalable sur 272 km de boucles autour de Glageon, Aulnoye, Avesnes, Fourmies, Maubeuge et Lille :
+trottoirs renseignés sur moins de 10 % des routes (inutilisables seuls), vitesse limite sur 25 à 46 %,
+trafic estimé par BRouter (`estimated_traffic_class`) sur 99 à 100 % des départementales.
 
-- BRouter connaît déjà les informations utiles, présentes dans les cartes installées :
-  `sidewalk` (trottoir), `maxspeed` (vitesse), `shoulder` (bas-côté), le type de route (`highway`) et `estimated_traffic_class`, une estimation du trafic calculée par BRouter.
-- Piste : pénaliser dans les profils de `profils/` une route sans trottoir dès que la vitesse dépasse 50 km/h ou que le trafic est élevé. La règle des profils actuels (copie de `hiking-mountain`) est à reprendre.
-- Afficher pour chaque boucle les mètres « à risque » et les surligner sur la carte.
-- Limite : les trottoirs sont peu renseignés dans OSM hors des villes ; une route sans information ne veut pas dire « sans trottoir ». Mesurer le taux de remplissage autour de Glageon et d'Aulnoye-Aymeries avant de s'y fier.
+Règle (identique dans `profils/course-*.brf`, `road_risk`, et dans `index.html`, `roadRisk`) :
+note = type de route (nationale 3, D secondaire 2, D tertiaire 1,5, petite route 1) + trafic (+1 si 3–4, +2 si 5–7)
++ vitesse (+1 si 70 km/h ou plus, −1 si 50 ou moins) − 1 si éclairée (indice de bourg).
+Trottoir, bas-côté ou limite à 30 km/h connus : aucun risque. Note ≥ 3 : dangereuse ; ≥ 2 : à risque.
+
+- Profils : surcoût de 4 (à risque) et 15 (dangereuse), coupable par `profile:avoid_risk=0`.
+- Appli : case « Éviter les routes à risque » ; une boucle dont plus de 20 % du parcours est à risque
+  (dangereux comptés triple) n'est pas proposée ; mètres à risque affichés et tracés en rouge sur la carte.
+
+Reste à faire :
+- L'absence de trottoir n'est presque jamais connue : une départementale fréquentée en bourg sans éclairage
+  renseigné est comptée à risque même si elle a un trottoir.
+- Traverser une route dangereuse reste parfois inévitable (sortie de ville) : quelques dizaines de mètres subsistent.
+- Pistes : utiliser les limites d'agglomération (panneaux) ou la BD TOPO de l'IGN (largeur, nature de la route).
 
 ## 3. Courir de nuit : itinéraires éclairés
 

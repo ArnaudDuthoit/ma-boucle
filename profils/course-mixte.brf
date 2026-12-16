@@ -16,6 +16,10 @@ assign   consider_river         = false   # %consider_river% | Activate to prefe
 assign   consider_forest        = false   # %consider_forest% | Activate to prefer a route in forest or green areas| boolean
 assign   consider_town          = false   # %consider_town% | Activate to bypass cities / big towns as far as possible | boolean
 
+assign   avoid_risk               true # %avoid_risk% | Évite les routes à risque pour un coureur : fréquentées ou rapides, sans trottoir connu | boolean
+assign   risk_penalty_medium      4.0  # surcoût d'une route « à risque »
+assign   risk_penalty_high        15.0  # surcoût d'une route « dangereuse »
+
 assign   shortest_way             0    # 0 as default, duplicate shortest standard profile, SAC access limit ignored for now
 
 assign   iswet                    0    # %iswet% | tries to prevent muddy boots and wet buttocks | boolean
@@ -365,7 +369,35 @@ assign town_penalty
      switch estimated_town_class=5  1.4
      switch estimated_town_class=6  1.6 99 0
 
-assign trafficpenalty = 0
+# ---- Risque routier pour un coureur (Ma Boucle) ----
+# Base selon le type de route, + trafic estimé par BRouter (présent sur presque toutes les
+# départementales), + vitesse limite si connue ; éclairage public = indice d'agglomération.
+# Trottoir ou bas-côté connus, ou limite à 30 km/h ou moins : pas de risque.
+# Note >= 3 : dangereuse ; >= 2 : à risque. La même règle est reprise dans index.html (roadRisk).
+assign road_base
+  if      highway=trunk|trunk_link|primary|primary_link   then 3
+  else if highway=secondary|secondary_link                then 2
+  else if highway=tertiary|tertiary_link                  then 1.5
+  else if highway=unclassified                            then 1
+  else 0
+
+assign road_protected
+  or sidewalk=both|left|right|yes|separate
+  or shoulder=yes|both|left|right
+     maxspeed=10|20|30
+
+assign road_risk
+  if or ( not greater road_base 0 ) road_protected then 0
+  else add road_base
+       add ( if estimated_traffic_class=5|6|7 then 2 else if estimated_traffic_class=3|4 then 1 else 0 )
+       add ( if maxspeed=70|80|90|100|110|120|130|rural then 1 else if maxspeed=40|50|urban then -1 else 0 )
+           ( if lit=yes then -1 else 0 )
+
+assign trafficpenalty
+  if not avoid_risk then 0
+  else if greater road_risk 2.9 then risk_penalty_high
+  else if greater road_risk 1.9 then risk_penalty_medium
+  else 0
 
 assign costfactor
 add town_penalty
@@ -378,6 +410,7 @@ if shortest_way  then  ( add 1 accesspenalty )
 
 assign downhillcostfactor
     if shortest_way  then (   add 1 accesspenalty )   else
+    add trafficpenalty
     max 1.0
     add rawcostfactor2
     add Offroad_factor_for_road
@@ -389,6 +422,7 @@ assign downhillcostfactor
 
 assign uphillcostfactor
     if shortest_way  then (   add 1 accesspenalty )   else
+    add trafficpenalty
     max 1.0
     add rawcostfactor2
     add Offroad_factor_for_road
