@@ -1,0 +1,4 @@
+# Ma Boucle : récupère le nouveau code sur GitHub et reconstruit le conteneur ma-boucle s'il y en a.
+# Journal : /root/ma-boucle/maj.log
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+17 * * * * root /root/ma-boucle/maj-auto.sh

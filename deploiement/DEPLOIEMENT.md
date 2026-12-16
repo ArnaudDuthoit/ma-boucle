@@ -3,8 +3,8 @@
 Cible : VPS IONOS Ubuntu 24.04, sites existants derrière **Traefik** (Docker, `/root/docker-compose.yml`).
 Ma Boucle y ajoute **un seul conteneur**, `ma-boucle`, protégé par mot de passe. Rien d'autre n'est modifié.
 
-Contraintes connues : disque déjà rempli à ~86 % (prévoir ~1 Go : image ~450 Mo, cartes ~210 Mo, extrait OSM
-temporaire ~245 Mo) ; ~1,5 Go de RAM libre (le conteneur est limité à 700 Mo, BRouter à 384 Mo).
+Place nécessaire : ~1 Go de disque (image ~450 Mo, cartes ~200 Mo, `lieux.json` 2 Mo, extrait OSM temporaire
+~235 Mo) ; ~1,5 Go de RAM libre (le conteneur est limité à 700 Mo, BRouter à 384 Mo, ~60 Mo en usage courant).
 
 Règles : ne redémarrer **que** le service `ma-boucle` (`docker compose up -d ma-boucle`), jamais toute la pile ;
 sauvegarder `docker-compose.yml` avant de le modifier ; ne jamais écrire de mot de passe dans le dépôt.
@@ -25,7 +25,7 @@ cat /root/.ssh/ma-boucle-deploy.pub
 Arnaud ajoute cette clé publique dans GitHub : dépôt `ma-boucle` → Settings → Deploy keys → Add deploy key,
 **sans** cocher « Allow write access ». Puis :
 ```bash
-GIT_SSH_COMMAND="ssh -i /root/.ssh/ma-boucle-deploy -o IdentitiesOnly=yes" \
+GIT_SSH_COMMAND="ssh -i /root/.ssh/ma-boucle-deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" \
   git clone git@github.com:ArnaudDuthoit/ma-boucle.git code
 git -C code config core.sshCommand "ssh -i /root/.ssh/ma-boucle-deploy -o IdentitiesOnly=yes"
 ```
@@ -38,30 +38,48 @@ ls -lh segments4
 ```
 
 ## 3. Lieux OSM (lampadaires, toilettes, points d'eau…), dans un conteneur jetable
+L'extrait est téléchargé dans `/root/ma-boucle/osm-tmp` plutôt que dans `/tmp` : si le fichier monté n'existe pas
+(ou n'est pas visible du démon Docker), Docker crée à sa place un **dossier** vide et `lieux.py` échoue
+(« Read failed: Is a directory »). L'image `python:3.12-slim` n'a pas `libexpat1`, dont `osmium` a besoin
+(sinon « libexpat.so.1: cannot open shared object file ») : on l'installe dans le conteneur jetable.
 ```bash
-curl -fSL -o /tmp/npdc.osm.pbf https://download.geofabrik.de/europe/france/nord-pas-de-calais-latest.osm.pbf
-echo "$(curl -fsSL https://download.geofabrik.de/europe/france/nord-pas-de-calais-latest.osm.pbf.md5 | cut -d' ' -f1)  /tmp/npdc.osm.pbf" | md5sum -c -
-docker run --rm -v /tmp/npdc.osm.pbf:/in.pbf:ro -v /root/ma-boucle:/out -v /root/ma-boucle/code/lieux.py:/lieux.py:ro \
-  python:3.12-slim sh -c "pip install -q osmium && python /lieux.py /in.pbf /out/lieux.json"
-rm /tmp/npdc.osm.pbf
+mkdir -p osm-tmp
+curl -fSL -o osm-tmp/npdc.osm.pbf https://download.geofabrik.de/europe/france/nord-pas-de-calais-latest.osm.pbf
+echo "$(curl -fsSL https://download.geofabrik.de/europe/france/nord-pas-de-calais-latest.osm.pbf.md5 | cut -d' ' -f1)  osm-tmp/npdc.osm.pbf" | md5sum -c -
+docker run --rm -e DEBIAN_FRONTEND=noninteractive \
+  -v /root/ma-boucle/osm-tmp/npdc.osm.pbf:/in.pbf:ro -v /root/ma-boucle:/out -v /root/ma-boucle/code/lieux.py:/lieux.py:ro \
+  python:3.12-slim sh -c "apt-get update -qq && apt-get install -y -qq --no-install-recommends libexpat1 \
+    && pip install -q --root-user-action=ignore osmium && python /lieux.py /in.pbf /out/lieux.json"
+rm osm-tmp/npdc.osm.pbf && rmdir osm-tmp
+docker rmi python:3.12-slim      # facultatif : libère ~120 Mo
 ```
+Résultat attendu (décembre 2026) : ~30 000 lampadaires, ~17 000 lieux, `lieux.json` ~2 Mo, ~1 min 30.
 
 ## 4. Mot de passe (Arnaud le tape lui-même)
 ```bash
-docker run --rm httpd:2.4-alpine htpasswd -nbB arnaud 'MOT_DE_PASSE_CHOISI'
+docker run --rm -it httpd:2.4-alpine htpasswd -nB arnaud
 ```
-Copier la ligne obtenue (`arnaud:$2y$05$…`) dans `/root/.env` (le fichier `.env` à côté de `docker-compose.yml`),
-**entre apostrophes** pour que les `$` restent tels quels :
+La commande demande le mot de passe deux fois, sans l'afficher ni le laisser dans l'historique du shell.
+Copier la ligne obtenue (`arnaud:$2y$05$…`) dans `/root/.env` (le fichier `.env` à côté de `docker-compose.yml`,
+par exemple avec `nano /root/.env`), **entre apostrophes** pour que les `$` restent tels quels :
 ```
 MA_BOUCLE_AUTH='arnaud:$2y$05$…'
 ```
+Ensuite : `docker rmi httpd:2.4-alpine` (facultatif, ~70 Mo).
 
 ## 5. Brancher sur Traefik
 1. Sauvegarde : `cp /root/docker-compose.yml /root/docker-compose.yml.avant-ma-boucle`
 2. Relever dans la configuration Traefik existante (labels d'un site qui marche, ou `traefik.yml`) :
    le **réseau** partagé avec Traefik, l'**entrypoint HTTPS** et le **résolveur de certificats**.
-3. Ajouter le bloc de `code/deploiement/docker-compose.ma-boucle.yml` sous `services:` en remplaçant les `<…>`.
-4. `docker compose config --quiet` (aucune erreur), puis :
+   Valeurs relevées sur le VPS (décembre 2026) : Traefik est dans le même `docker-compose.yml` sans réseau
+   déclaré, donc tout passe par le réseau par défaut `root_default` ; entrypoint `websecure` (le port 80, `web`,
+   redirige vers HTTPS) ; résolveur `mytlschallenge`.
+3. Ajouter le bloc de `code/deploiement/docker-compose.ma-boucle.yml` sous `services:` (avant la section
+   `volumes:` de premier niveau) en remplaçant les `<…>`. Si Traefik est sur le réseau par défaut du projet,
+   comme ici, supprimer tout le bloc `networks:` du service.
+4. Vérifier que le DNS répond (`getent hosts boucle.arnaudduthoit.fr` → `217.154.124.189`) **avant** de démarrer :
+   sinon Traefik demande le certificat Let's Encrypt trop tôt, et les échecs de validation sont limités en nombre.
+5. `docker compose config --quiet` (aucune erreur), puis :
 ```bash
 cd /root && docker compose up -d --build ma-boucle
 ```
@@ -75,5 +93,15 @@ docker exec ma-boucle python3 -c "import urllib.request as u; print(u.urlopen('h
 Puis ouvrir https://boucle.arnaudduthoit.fr sur le téléphone (mot de passe demandé, géolocalisation possible).
 
 ## Mettre à jour
-- Code : `cd /root/ma-boucle/code && git pull && cd /root && docker compose up -d --build ma-boucle`
-- Lieux OSM (une fois par mois) : refaire l'étape 3 (le conteneur relit `lieux.json` tout seul).
+- **Code, automatiquement** : toutes les heures (minute 17), `maj-auto.sh` regarde s'il y a un nouveau commit sur
+  `main` ; si oui, il le récupère et reconstruit **uniquement** `ma-boucle`. Il suffit donc de `git push` depuis le PC.
+  Journal : `tail -20 /root/ma-boucle/maj.log` (seules les mises à jour et les erreurs y sont notées).
+  Installation (déjà faite sur le VPS) :
+  ```bash
+  install -m 700 /root/ma-boucle/code/deploiement/maj-auto.sh /root/ma-boucle/maj-auto.sh
+  install -m 644 /root/ma-boucle/code/deploiement/cron-ma-boucle /etc/cron.d/ma-boucle
+  ```
+  Pour l'arrêter : supprimer `/etc/cron.d/ma-boucle`. Ne pas modifier les fichiers de `/root/ma-boucle/code` sur
+  le VPS : la mise à jour (`git merge --ff-only`) s'arrêterait (erreur notée dans le journal).
+- **Code, à la main** (sans attendre) : `cd /root/ma-boucle/code && git pull && cd /root && docker compose up -d --build ma-boucle`
+- **Lieux OSM** (une fois par mois) : refaire l'étape 3 (le conteneur relit `lieux.json` tout seul).
