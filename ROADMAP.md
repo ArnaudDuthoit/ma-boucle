@@ -82,10 +82,19 @@ Reste à faire :
   d'un fichier .gpx, le bouton le télécharge donc ; l'import manuel dans Garmin Connect ou Strava suffit.
 - Le site est protégé par mot de passe : le destinataire d'un lien doit le connaître.
 
-## 5. Mémoire des boucles — à faire
+## 5. Mémoire des boucles — fait (première version)
 
-- Favoris et historique des boucles générées ou courues (stockage local du navigateur).
-- Option « éviter ce que j'ai déjà couru » : pénaliser les boucles qui recouvrent l'historique, pour varier les sorties.
+- Section « Mes boucles » sous le formulaire, en deux onglets : Favoris et Historique.
+- Bouton « Favori » sous la boucle choisie (à côté de Lien et GPX) ; les favoris se renomment et se suppriment.
+- L'historique retient les 30 dernières boucles vraiment choisies : GPX téléchargé, lien copié ou mise en favori
+  (pas chaque boucle générée, qui noierait la liste).
+- Une boucle gardée se rouvre telle quelle, sans recalcul, avec son D+, sa distance, ses tronçons à risque et son
+  éclairage. Même format que les liens partagés (environ 700 caractères par boucle).
+
+Limites :
+- Tout est gardé dans le navigateur (localStorage) : favoris et historique ne passent pas du PC au téléphone,
+  et disparaissent si on efface les données du site.
+- Écarté à la demande : l'option « éviter ce que j'ai déjà couru ».
 
 ## 6. Réglages de génération plus fins — à faire
 

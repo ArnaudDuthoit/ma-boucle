@@ -8,6 +8,7 @@ Générateur de boucles de course à pied, en local : on choisit un départ, une
 - **Routes sûres** : évite les routes fréquentées ou rapides sans trottoir connu, et signale en rouge les tronçons à risque restants.
 - **Course de nuit** : privilégie les rues de bourg, probablement éclairées, et affiche une estimation de l'éclairage de chaque boucle.
 - **Départs proches** : si le départ choisi ne donne pas de bonne boucle, l'appli en cherche dans un rayon de 2 km.
+- **Mes boucles** : favoris (renommables) et historique des boucles choisies, rouverts sans recalcul.
 - **Sur téléphone** : appli installable sur l'écran d'accueil, carte plein écran avec un panneau qui glisse depuis le bas,
   GPX envoyé par le partage du téléphone (Garmin Connect, Strava…) et lien qui rouvre une boucle telle quelle.
 

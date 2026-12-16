@@ -104,13 +104,31 @@
   .hour .legend b { color: var(--ink); }
   .hour .legend .rest b { color: var(--accent); }
   #profileBox { border-top: 1px solid var(--rule); }
-  #profileBox .ph { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  #profileBox .ph { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center; margin-bottom: 8px; }
   #profileBox .ph > span:first-child { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; }
   #profileBox .acts { display: flex; }
   #profileBox .acts button + button { border-left: 0; }
-  #gpx, #share { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; font-size: 13px; }
-  #gpx .icon, #share .icon { width: 15px; height: 15px; }
+  #gpx, #share, #fav { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; font-size: 13px; }
+  #gpx .icon, #share .icon, #fav .icon { width: 15px; height: 15px; }
   #grip { display: none; }
+  #fav.on { background: var(--ink); color: #fff; }
+  #fav.on .icon { fill: currentColor; }
+  /* Mes boucles : favoris et historique */
+  #mine { border-top: 1px solid var(--rule); }
+  #mineList { list-style: none; margin: 0; padding: 0; max-height: 264px; overflow-y: auto; }
+  #mineList li { display: grid; grid-template-columns: 62px 1fr auto; gap: 10px; align-items: center; padding: 8px 0 8px 10px;
+                 border-bottom: 1px solid var(--line); cursor: pointer; box-shadow: inset 3px 0 0 transparent; }
+  #mineList li:hover, #mineList li.on { background: var(--tint); box-shadow: inset 3px 0 0 var(--accent); }
+  #mineList li.empty { display: block; cursor: default; font-size: 13px; color: var(--muted); padding: 10px 0; background: none; box-shadow: none; }
+  #mineList .mk { font-weight: 700; font-size: 20px; letter-spacing: -.03em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #mineList .mk small { font-size: 11px; margin-left: 2px; letter-spacing: 0; }
+  #mineList .mt { min-width: 0; font-size: 13px; }
+  #mineList .mt b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #mineList .mt small { display: block; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  #mineList .ma { display: flex; }
+  #mineList .ma button { border: 0; background: none; padding: 6px; color: var(--muted); display: grid; place-items: center; }
+  #mineList .ma button:hover { color: var(--ink); }
+  #mineList .ma .icon { width: 16px; height: 16px; }
   #profile { width: 100%; height: 150px; display: block; touch-action: none; }
   footer { margin-top: auto; padding: 14px 22px 18px; font-size: 11px; color: var(--muted); border-top: 1px solid var(--line); }
   footer .sign { display: block; color: var(--ink); font-weight: 700; margin-bottom: 4px; }
@@ -208,10 +226,19 @@
     <div class="bar" hidden><i></i></div>
   </section>
 
+  <section id="mine">
+    <div class="seg two" id="mineTabs">
+      <button data-v="favs" id="mineFavs">Favoris</button>
+      <button data-v="hist" id="mineHist">Historique</button>
+    </div>
+    <ul id="mineList"></ul>
+  </section>
+
   <section id="results"></section>
 
   <section id="profileBox" hidden>
     <div class="ph"><span>Profil altimétrique</span><span class="acts">
+      <button id="fav" title="Garder cette boucle dans les favoris" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg>Favori</button>
       <button id="share" title="Copier ou envoyer un lien vers cette boucle"><svg class="icon" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3.6-3.6a4 4 0 0 0-5.7-5.7L12 6.3M14 10a4 4 0 0 0-5.7 0l-3.6 3.6a4 4 0 0 0 5.7 5.7l1.6-1.6"/></svg>Lien</button>
       <button id="gpx" title="Envoyer la trace à la montre ou à l'appli de course"><svg class="icon" viewBox="0 0 24 24"><path d="M12 3v12M6 10l6 6 6-6M4 21h16"/></svg>GPX</button></span></div>
     <svg id="profile"></svg>
@@ -1121,6 +1148,7 @@ function select(i) {
     .addTo(map).bindTooltip(routes[i].site ? escapeHtml(siteLabel(routes[i].site)) : "Départ proposé", { permanent: true, direction: "top", offset: [0, -8] });
   renderCards();
   drawProfile();
+  renderFavBtn(); renderMine();
   if (phone()) {   // la fiche choisie visible dans le panneau (après une génération, elle est sous le formulaire)
     const card = $(`.card[data-i="${i}"]`), pb = panel.getBoundingClientRect(), cb = card?.getBoundingClientRect();
     const head = card?.previousElementSibling?.classList.contains("group") ? card.previousElementSibling : card;
@@ -1252,8 +1280,9 @@ function renderCards() {
   $("#results").innerHTML = routes.map((r, i) => {
     const km = r.len / 1000;
     const min = km * pace[r.backyard ? "backyard" : "libre"] + r.asc / 600 * 60;   // +1 h pour 600 m de D+
-    const head = { site: "Départs pratiques", near: "Meilleures boucles à proximité", shared: "Boucle reçue par lien" }[r.group];
-    const note = r.group === "site" && siteNote ? `<small>${escapeHtml(siteNote)}</small>` : "";
+    const head = { site: "Départs pratiques", near: "Meilleures boucles à proximité", shared: "Boucle reçue par lien", saved: "Mes boucles" }[r.group];
+    const note = r.group === "site" && siteNote ? `<small>${escapeHtml(siteNote)}</small>`
+      : r.group === "saved" ? `<small>${escapeHtml(r.savedName)}</small>` : "";
     const title = head && routes[i - 1]?.group !== r.group ? `<div class="group">${head}${note}</div>` : "";
     const where = r.site ? `<br><b class="site">${escapeHtml(siteLabel(r.site))}</b>${siteFeatures(r.site) ? ` · ${escapeHtml(siteFeatures(r.site))}` : ""}` : "";
     const kmTxt = km.toLocaleString("fr-FR", { minimumFractionDigits: r.backyard ? 2 : 1, maximumFractionDigits: r.backyard ? 2 : 1 });
@@ -1351,6 +1380,7 @@ const nameOf = (r, i) => `${r.backyard ? "Backyard" : "Boucle"} ${"ABCDEF"[i]} $
 /** Sur téléphone : le partage natif envoie le fichier à Garmin Connect, Strava…, sinon on le télécharge. */
 $("#gpx").addEventListener("click", async () => {
   const r = routes[selected]; if (!r) return;
+  remember(r);
   const name = nameOf(r, selected);
   const pts = r.coords.map((c) =>
     `<trkpt lat="${c[0].toFixed(6)}" lon="${c[1].toFixed(6)}">${c[2] != null ? `<ele>${c[2]}</ele>` : ""}</trkpt>`).join("\n");
@@ -1429,7 +1459,8 @@ function decodeRoute(txt) {
 }
 $("#share").addEventListener("click", async () => {
   const r = routes[selected]; if (!r) return;
-  const p = new URLSearchParams({ v: 1, b: encodeRoute(r.coords), a: Math.round(r.asc) });   // D+ tel qu'affiché (BRouter)
+  remember(r);
+  const p = new URLSearchParams({ v: 1, b: encodeRoute(r.coords), a: Math.round(r.asc), l: r.len });   // D+ et distance tels qu'affichés
   if (r.backyard) p.set("by", 1);
   if (r.night) p.set("n", 1);
   const url = `${location.origin}/#${p}`, title = `${nameOf(r, selected)} · Ma Boucle`;
@@ -1437,25 +1468,105 @@ $("#share").addEventListener("click", async () => {
     try { await navigator.share({ title, url }); return; } catch (e) { if (e.name === "AbortError") return; }
   }
   try { await navigator.clipboard.writeText(url); status("Lien de la boucle copié."); }
-  catch { prompt("Lien de la boucle :", url); }
+  catch { try { prompt("Lien de la boucle :", url); } catch { status("Copie du lien impossible dans ce navigateur.", true); } }
 });
-/** Ouverture d'un lien partagé : la boucle s'affiche telle quelle, sans recalcul. */
-function openShared() {
-  const p = new URLSearchParams(location.hash.slice(1));
-  if (!p.get("b")) return false;
-  history.replaceState(null, "", location.pathname);   // un rechargement repart des réglages habituels
+/** Réaffiche une boucle codée (lien partagé, favori, historique) telle quelle, sans recalcul. */
+function showLoop({ b, a, by, n, len }, extra = {}) {
   let coords;
-  try { coords = decodeRoute(p.get("b")); } catch { coords = []; }
-  if (coords.length < 2) { status("Lien de boucle illisible.", true); return false; }
+  try { coords = decodeRoute(b); } catch { coords = []; }
+  if (coords.length < 2) { status("Boucle illisible.", true); return false; }
   clearRoutes();
-  setStart(coords[0][0], coords[0][1]);
-  const r = analyse({ coords, ...measure(coords), group: "shared", backyard: p.get("by") === "1", night: p.get("n") === "1" });
-  const asc = parseInt(p.get("a"), 10);
-  if (asc >= 0) r.asc = asc;
+  setStart(coords[0][0], coords[0][1], extra.label || undefined);
+  const r = analyse({ coords, ...measure(coords), backyard: !!by, night: !!n, ...extra });
+  if (a >= 0) r.asc = a;          // D+ et distance tels qu'affichés à l'origine (le tracé transmis est simplifié)
+  if (len > 0) r.len = len;
   if (r.night) applyNight(true);
   routes = [r]; drawRoutes(); select(0);
   return true;
 }
+/** Ouverture d'un lien partagé. */
+function openShared() {
+  const p = new URLSearchParams(location.hash.slice(1));
+  if (!p.get("b")) return false;
+  history.replaceState(null, "", location.pathname);   // un rechargement repart des réglages habituels
+  return showLoop({ b: p.get("b"), a: parseInt(p.get("a"), 10), len: parseInt(p.get("l"), 10), by: p.get("by") === "1", n: p.get("n") === "1" },
+    { group: "shared" });
+}
+
+/* ---------------- Mes boucles : favoris et historique ---------------- */
+// Gardés dans le navigateur (localStorage), au même format que les liens partagés : ~700 caractères par boucle.
+// L'historique retient les boucles qu'on a vraiment choisies : GPX téléchargé, lien copié ou mise en favori.
+const HISTORY_MAX = 30, FAVS_MAX = 100;
+let favs = store.get("favs") || [], hist = store.get("history") || [], mineTab = store.get("mineTab") || "favs";
+const hashOf = (s) => { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36); };
+function entryOf(r) {
+  const b = encodeRoute(r.coords);
+  return { id: hashOf(b), b, a: Math.round(r.asc), by: r.backyard ? 1 : 0, n: r.night ? 1 : 0, len: r.len,
+    label: r.label || (r.site ? siteLabel(r.site) : $("#q").value.trim()) || "Boucle", t: Date.now() };
+}
+const idOf = (r) => (r.entryId ??= hashOf(encodeRoute(r.coords)));
+function remember(r) {
+  const e = entryOf(r);
+  r.entryId = e.id;
+  hist = [e, ...hist.filter((x) => x.id !== e.id)].slice(0, HISTORY_MAX);
+  store.set("history", hist); renderMine();
+}
+function toggleFav(r) {
+  const id = idOf(r), had = favs.some((x) => x.id === id);
+  if (had) favs = favs.filter((x) => x.id !== id);
+  else {
+    if (favs.length >= FAVS_MAX) return status(`${FAVS_MAX} favoris au plus : supprimes-en un d'abord.`, true);
+    const e = entryOf(r); e.name = e.label; favs = [e, ...favs]; remember(r);
+  }
+  store.set("favs", favs); renderMine(); renderFavBtn();
+}
+function renderFavBtn() {
+  const r = routes[selected], on = !!r && favs.some((x) => x.id === idOf(r));
+  $("#fav").classList.toggle("on", on);
+  $("#fav").setAttribute("aria-pressed", on);
+  $("#fav").title = on ? "Retirer des favoris" : "Garder cette boucle dans les favoris";
+}
+const fmtDate = (t) => new Date(t).toLocaleDateString("fr-FR", { day: "numeric", month: "short",
+  year: new Date(t).getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
+function renderMine() {
+  const list = mineTab === "favs" ? favs : hist;
+  $("#mineFavs").textContent = `Favoris ${favs.length || ""}`.trim();
+  $("#mineHist").textContent = `Historique ${hist.length || ""}`.trim();
+  [...$("#mineTabs").children].forEach((x) => x.classList.toggle("on", x.dataset.v === mineTab));
+  const cur = routes[selected] ? idOf(routes[selected]) : null;
+  $("#mineList").innerHTML = list.length ? list.map((e, i) => {
+    const km = (e.len / 1000).toLocaleString("fr-FR", { minimumFractionDigits: e.by ? 2 : 1, maximumFractionDigits: e.by ? 2 : 1 });
+    const kind = [e.by ? "Backyard" : "", e.n ? "De nuit" : ""].filter(Boolean).join(" · ");
+    return `<li class="${e.id === cur ? "on" : ""}" data-i="${i}"><span class="mk">${km}<small>km</small></span>
+      <span class="mt"><b>${escapeHtml(e.name || e.label)}</b><small>${e.a} m D+ · ${fmtDate(e.t)}${kind ? ` · ${kind}` : ""}</small></span>
+      <span class="ma">${mineTab === "favs" ? `<button data-act="rename" title="Renommer" aria-label="Renommer"><svg class="icon" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></svg></button>` : ""}
+      <button data-act="del" title="Supprimer" aria-label="Supprimer"><svg class="icon" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></span></li>`;
+  }).join("") : `<li class="empty">${mineTab === "favs"
+    ? "Aucun favori. Le bouton Favori, sous une boucle, la garde ici."
+    : "Aucune boucle. Celles dont tu télécharges le GPX ou copies le lien s'affichent ici."}</li>`;
+}
+$("#mineTabs").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  mineTab = b.dataset.v; store.set("mineTab", mineTab); renderMine();
+});
+$("#mineList").addEventListener("click", (e) => {
+  const li = e.target.closest("li[data-i]"); if (!li) return;
+  const list = mineTab === "favs" ? favs : hist, it = list[+li.dataset.i], act = e.target.closest("[data-act]")?.dataset.act;
+  if (act === "del") {
+    if (mineTab === "favs") { favs = favs.filter((x) => x !== it); store.set("favs", favs); }
+    else { hist = hist.filter((x) => x !== it); store.set("history", hist); }
+    renderMine(); renderFavBtn(); return;
+  }
+  if (act === "rename") {
+    const name = prompt("Nom de la boucle :", it.name || it.label);
+    if (name?.trim()) { it.name = name.trim(); store.set("favs", favs); renderMine(); }
+    return;
+  }
+  if (abortCtl) abortCtl.abort();
+  showLoop(it, { group: "saved", savedName: it.name || it.label, label: it.label, entryId: it.id });
+});
+$("#fav").addEventListener("click", () => { const r = routes[selected]; if (r) toggleFav(r); });
+renderMine();
 
 /* ---------------- Panneau du téléphone ---------------- */
 // Trois hauteurs : « mini » (titre seul, la carte entière), « mid » (moitié), « full » (presque tout l'écran).
