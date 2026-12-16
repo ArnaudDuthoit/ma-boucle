@@ -4,102 +4,121 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ma Boucle</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' fill='%23fff'/%3E%3Crect x='4' y='10' width='32' height='20' rx='10' fill='none' stroke='%23FF4F00' stroke-width='4'/%3E%3Ccircle cx='13' cy='30' r='4.5' fill='%23111'/%3E%3C/svg%3E">
+<meta name="theme-color" content="#ffffff">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <style>
+  /* Identité « Ma Boucle » : style suisse, une seule couleur d'accent (orange de balisage). */
   :root {
-    --bg: #f6f5f1; --panel: #ffffff; --ink: #1d2b24; --muted: #6b7570;
-    --line: #e3e1da; --accent: #2d6a4f; --accent-ink: #ffffff; --soft: #eaf2ed;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #121614; --panel: #1a201d; --ink: #e8ece9; --muted: #95a19a;
-      --line: #2c3530; --accent: #52b788; --accent-ink: #0d1f16; --soft: #1f2d26;
-    }
+    --bg: #ffffff; --panel: #ffffff; --tint: #f7f7f8; --ink: #111111; --muted: #6b6b70;
+    --line: #d9d9de; --rule: #111111; --accent: #ff4f00; --accent-ink: #ffffff;
+    --font: "Helvetica Neue", Helvetica, Arial, sans-serif;
   }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
   html, body { height: 100%; margin: 0; }
-  body {
-    background: var(--bg); color: var(--ink);
-    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    display: flex;
-  }
-  #panel {
-    width: 390px; flex: none; height: 100%; overflow-y: auto;
-    background: var(--panel); border-right: 1px solid var(--line);
-    display: flex; flex-direction: column;
-  }
+  body { background: var(--bg); color: var(--ink); font: 15px/1.45 var(--font); display: flex; }
+  #panel { width: 400px; flex: none; height: 100%; overflow-y: auto; background: var(--panel);
+           border-right: 1px solid var(--rule); display: flex; flex-direction: column; }
   #map { flex: 1; height: 100%; }
-  header { padding: 18px 20px 6px; }
-  h1 { margin: 0; font-size: 22px; letter-spacing: -.02em; }
-  header p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
-  section { padding: 12px 20px; }
-  label { display: block; font-size: 12px; font-weight: 600; color: var(--muted);
-          text-transform: uppercase; letter-spacing: .04em; margin: 12px 0 6px; }
-  input[type=text], input[type=number] {
-    width: 100%; padding: 9px 11px; border: 1px solid var(--line); border-radius: 9px;
-    background: var(--bg); color: var(--ink); font: inherit;
-  }
-  input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
-  .search { position: relative; display: flex; gap: 6px; }
-  .search button { flex: none; width: 42px; }
-  #sugg { position: absolute; z-index: 1000; top: 100%; left: 0; right: 48px; margin: 4px 0 0;
-          padding: 4px; list-style: none; background: var(--panel); border: 1px solid var(--line);
-          border-radius: 9px; box-shadow: 0 8px 24px rgba(0,0,0,.15); }
+  header { padding: 22px 22px 16px; border-bottom: 1px solid var(--rule); }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand svg { width: 40px; height: 24px; flex: none; }
+  h1 { margin: 0; font-size: 28px; line-height: 1; font-weight: 700; letter-spacing: -.035em; }
+  header p { margin: 8px 0 0; color: var(--muted); font-size: 13px; }
+  section { padding: 14px 22px; }
+  label { display: block; font-size: 11px; font-weight: 700; color: var(--ink);
+          text-transform: uppercase; letter-spacing: .08em; margin: 16px 0 6px; }
+  section > label:first-child { margin-top: 4px; }
+  input[type=text], input[type=number] { width: 100%; padding: 10px 11px; border: 1px solid var(--line);
+    border-radius: 0; background: var(--bg); color: var(--ink); font: inherit; }
+  input:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .search { position: relative; display: flex; gap: 0; }
+  .search input { border-right: 0; }
+  .search button { flex: none; width: 44px; display: grid; place-items: center; padding: 0; }
+  .icon { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; }
+  #sugg { position: absolute; z-index: 1000; top: 100%; left: 0; right: 0; margin: -1px 0 0; padding: 0;
+          list-style: none; background: var(--panel); border: 1px solid var(--rule); }
   #sugg:empty { display: none; }
-  #sugg li { padding: 7px 9px; border-radius: 6px; cursor: pointer; font-size: 14px; }
-  #sugg li:hover, #sugg li.on { background: var(--soft); }
+  #sugg li { padding: 8px 11px; cursor: pointer; font-size: 14px; border-top: 1px solid var(--line); }
+  #sugg li:first-child { border-top: 0; }
+  #sugg li:hover, #sugg li.on { background: var(--tint); box-shadow: inset 3px 0 0 var(--accent); }
   #sugg li small { display: block; font-size: 12px; color: var(--muted); }
-  button { font: inherit; cursor: pointer; border: 1px solid var(--line); background: var(--bg);
-           color: var(--ink); border-radius: 9px; padding: 8px 10px; }
-  button:disabled { opacity: .5; cursor: default; }
-  .primary { width: 100%; margin-top: 16px; padding: 12px; font-weight: 700; border: 0;
-             background: var(--accent); color: var(--accent-ink); }
-  .range { display: flex; align-items: center; gap: 10px; }
+  button { font: inherit; cursor: pointer; border: 1px solid var(--rule); background: var(--bg);
+           color: var(--ink); border-radius: 0; padding: 8px 10px; }
+  button:disabled { opacity: .45; cursor: default; }
+  .primary { width: 100%; margin-top: 18px; padding: 14px; font-weight: 700; font-size: 15px; border: 0;
+             background: var(--accent); color: var(--accent-ink); letter-spacing: .01em; }
+  .primary:not(:disabled):hover { background: #e64600; }
+  .range { display: flex; align-items: center; gap: 12px; }
   .range input { flex: 1; accent-color: var(--accent); }
-  .range output { width: 64px; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
-  .seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; border: 1px solid var(--line);
-         border-radius: 9px; overflow: hidden; }
-  .seg button { border: 0; border-radius: 0; background: transparent; padding: 9px 4px; }
-  .seg button + button { border-left: 1px solid var(--line); }
-  .seg button.on { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  .range output { width: 72px; text-align: right; font-weight: 700; font-size: 20px; letter-spacing: -.02em;
+                  font-variant-numeric: tabular-nums; }
+  .seg { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--rule); }
+  .seg button { border: 0; background: transparent; padding: 9px 4px; }
+  .seg button + button { border-left: 1px solid var(--rule); }
+  .seg button.on { background: var(--ink); color: #fff; font-weight: 700; }
   .seg.two { grid-template-columns: 1fr 1fr; }
   .hint { margin-top: 8px; font-size: 13px; color: var(--muted); }
-  .group { margin: 14px 0 8px; font-weight: 700; }
-  .group small { display: block; font-weight: 400; font-size: 12px; color: var(--muted); }
   .check { display: flex; gap: 8px; align-items: flex-start; text-transform: none; letter-spacing: 0;
            font-weight: 400; font-size: 13px; color: var(--ink); margin-top: 10px; cursor: pointer; }
   .check input { margin-top: 2px; accent-color: var(--accent); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: end; }
+  #status { margin-top: 10px; font-size: 13px; color: var(--muted); min-height: 1.4em; }
+  #status.err { color: #c8102e; }
+  .bar { height: 3px; background: var(--line); overflow: hidden; margin-top: 6px; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+  #results { padding-top: 0; }
+  .group { margin: 18px 0 0; padding-top: 8px; border-top: 1px solid var(--rule); font-size: 11px; font-weight: 700;
+           text-transform: uppercase; letter-spacing: .08em; }
+  .group small { display: block; font-weight: 400; font-size: 12px; color: var(--muted); text-transform: none;
+                 letter-spacing: 0; margin-top: 2px; }
+  .card { border-top: 1px solid var(--line); padding: 12px 12px 12px 12px; cursor: pointer; display: grid;
+          grid-template-columns: 30px 1fr; gap: 2px 12px; align-items: baseline; box-shadow: inset 3px 0 0 transparent; }
+  .group + .card { border-top: 0; }
+  .card.on { background: var(--tint); box-shadow: inset 3px 0 0 var(--c); }
+  .card .tag { grid-row: span 2; align-self: start; width: 30px; height: 30px; display: grid; place-items: center;
+               background: var(--c); color: #fff; font-weight: 700; font-size: 15px; }
+  .card .t { font-weight: 700; font-size: 30px; line-height: 1; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+  .card .t small { font-size: 14px; letter-spacing: 0; margin-left: 3px; font-weight: 700; }
+  .card .s { grid-column: 2; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .card .s b { color: var(--ink); }
   .site { color: var(--ink); }
   .use { padding: 3px 8px; font-size: 12px; margin-left: 4px; }
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: end; }
-  #status { margin-top: 10px; font-size: 13px; color: var(--muted); min-height: 1.4em; }
-  #status.err { color: #c0392b; }
-  .bar { height: 4px; background: var(--line); border-radius: 2px; overflow: hidden; margin-top: 6px; }
-  .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
-  .card { border: 1px solid var(--line); border-radius: 12px; padding: 11px 13px; margin-bottom: 8px;
-          cursor: pointer; display: grid; grid-template-columns: 14px 1fr; gap: 4px 10px; align-items: center; }
-  .card.on { border-color: var(--c); box-shadow: 0 0 0 1px var(--c) inset; }
-  .card .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--c); }
-  .card .t { font-weight: 700; }
-  .card .s { grid-column: 2; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
-  #profileBox .ph { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
-  #profileBox .ph span { font-weight: 700; }
+  /* Barre de l'heure (backyard) : course en noir, repos en orange, repères tous les quarts d'heure */
+  .hour { grid-column: 2; margin-top: 8px; }
+  .hour .track { position: relative; height: 10px; background: var(--accent); display: flex; }
+  .hour .run { background: var(--ink); height: 100%; }
+  .hour .track::after { content: ""; position: absolute; inset: 0;
+    background: repeating-linear-gradient(90deg, transparent 0 calc(25% - 1px), #fff calc(25% - 1px) 25%); }
+  .hour .track.over { background: var(--ink); }
+  .hour .legend { display: flex; justify-content: space-between; font-size: 12px; margin-top: 4px;
+                  font-variant-numeric: tabular-nums; color: var(--muted); }
+  .hour .legend b { color: var(--ink); }
+  .hour .legend .rest b { color: var(--accent); }
+  #profileBox { border-top: 1px solid var(--rule); }
+  #profileBox .ph { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  #profileBox .ph span { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; }
+  #gpx { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; font-size: 13px; }
+  #gpx .icon { width: 15px; height: 15px; }
   #profile { width: 100%; height: 150px; display: block; touch-action: none; }
-  footer { margin-top: auto; padding: 12px 20px; font-size: 11px; color: var(--muted); }
-  .km { background: var(--panel); color: var(--ink); border: 2px solid var(--c); border-radius: 50%;
-        font: 700 10px/16px system-ui; text-align: center; width: 20px !important; height: 20px !important; }
+  footer { margin-top: auto; padding: 14px 22px 18px; font-size: 11px; color: var(--muted); border-top: 1px solid var(--line); }
+  footer .sign { display: block; color: var(--ink); font-weight: 700; margin-bottom: 4px; }
+  footer a { color: inherit; }
+  .km { background: #fff; color: var(--ink); border: 2px solid var(--c); border-radius: 50%;
+        font: 700 10px/16px var(--font); text-align: center; width: 20px !important; height: 20px !important; }
+  .leaflet-container { font-family: var(--font); }
   @media (max-width: 760px) {
     body { flex-direction: column-reverse; }
     #map { height: 52vh; flex: none; }
-    #panel { width: 100%; height: auto; flex: 1; border-right: 0; border-top: 1px solid var(--line); }
+    #panel { width: 100%; height: auto; flex: 1; border-right: 0; border-top: 1px solid var(--rule); }
   }
 </style>
 </head>
 <body>
 <aside id="panel">
   <header>
-    <h1>Ma Boucle</h1>
+    <div class="brand"><svg viewBox="0 0 40 24" aria-hidden="true"><rect x="2" y="2" width="36" height="20" rx="10" fill="none" stroke="#FF4F00" stroke-width="3.2"/><circle cx="12" cy="22" r="3.6" fill="#111"/></svg><h1>Ma Boucle</h1></div>
     <p>3 boucles de course à pied autour de ton point de départ</p>
   </header>
 
@@ -107,7 +126,7 @@
     <label for="q">Départ</label>
     <div class="search">
       <input id="q" type="text" placeholder="Adresse, lieu… ou clique sur la carte" autocomplete="off">
-      <button id="locate" title="Utiliser ma position">◎</button>
+      <button id="locate" title="Utiliser ma position" aria-label="Utiliser ma position"><svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/><path d="M12 1v4M12 19v4M1 12h4M19 12h4"/></svg></button>
       <ul id="sugg"></ul>
     </div>
 
@@ -148,11 +167,11 @@
   <section id="results"></section>
 
   <section id="profileBox" hidden>
-    <div class="ph"><span>Profil altimétrique</span><button id="gpx">⬇ GPX</button></div>
+    <div class="ph"><span>Profil altimétrique</span><button id="gpx"><svg class="icon" viewBox="0 0 24 24"><path d="M12 3v12M6 10l6 6 6-6M4 21h16"/></svg>GPX</button></div>
     <svg id="profile"></svg>
   </section>
 
-  <footer>Routage <a href="https://brouter.de" target="_blank">BRouter</a> · Altitude SRTM ·
+  <footer><span class="sign" id="sign">© Arnaud Duthoit</span>Routage <a href="https://brouter.de" target="_blank">BRouter</a> · Altitude SRTM ·
     Carte © IGN · Données © OpenStreetMap contributors</footer>
 </aside>
 <main id="map"></main>
@@ -162,7 +181,7 @@
 /* ---------------- Réglages ---------------- */
 const BROUTER = "http://127.0.0.1:17777/brouter";   // BRouter local, lancé par serveur.py
 const PROFILES = { road: "course-route", all: "course-mixte", trail: "course-trail" };
-const COLORS = ["#e4572e", "#2e86ab", "#8e44ad", "#b8860b", "#c2185b", "#00796b"];
+const COLORS = ["#ff4f00", "#002fa7", "#111111", "#ff9a66", "#6f8fe0", "#7a7a80"];   // orange, bleu Klein, noir, puis leurs tons clairs
 const CONCURRENCY = 4;      // requêtes simultanées vers BRouter
 const MAX_ITER = 3;         // passes de calibrage de la distance par direction
 // Backyard : 100 miles / 24 h = 6,706 km par heure. 2 % max ; au-delà (jusqu'à 6 %) la boucle est signalée.
@@ -890,6 +909,14 @@ function restText(min) {
   const s = Math.round((60 - min) * 60);
   return `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, "0")} s`;
 }
+/** Barre de l'heure : part de course et part de repos sur 60 minutes. */
+function hourBar(min) {
+  const mmss = (m) => `${Math.floor(m)}:${String(Math.round((m % 1) * 60)).padStart(2, "0")}`.replace(/:60$/, ":59");
+  if (min > 60) return `<div class="hour"><div class="track over"></div>
+    <div class="legend"><span>Course <b>${mmss(min)}</b></span><span><b>Trop lent : le tour dépasse 1 h</b></span></div></div>`;
+  return `<div class="hour"><div class="track"><div class="run" style="width:${(min / 60 * 100).toFixed(1)}%"></div></div>
+    <div class="legend"><span>Course <b>${mmss(min)}</b></span><span class="rest">Repos <b>${mmss(60 - min)}</b></span></div></div>`;
+}
 function renderCards() {
   const pace = { libre: paceMin("libre"), backyard: paceMin("backyard") };
   $("#results").innerHTML = routes.map((r, i) => {
@@ -899,9 +926,13 @@ function renderCards() {
     const note = r.group === "site" && siteNote ? `<small>${escapeHtml(siteNote)}</small>` : "";
     const title = head && routes[i - 1]?.group !== r.group ? `<div class="group">${head}${note}</div>` : "";
     const where = r.site ? `<br><b class="site">${escapeHtml(siteLabel(r.site))}</b>${siteFeatures(r.site) ? ` · ${escapeHtml(siteFeatures(r.site))}` : ""}` : "";
+    const kmTxt = km.toLocaleString("fr-FR", { minimumFractionDigits: r.backyard ? 2 : 1, maximumFractionDigits: r.backyard ? 2 : 1 });
+    const stats = `${Math.round(r.asc)} m D+ · ≈ ${fmtTime(min)} · ${Math.round(r.natPct * 100)} % nature · ${Math.round(r.overlap * 100)} % en double`;
+    const far = r.tooFar ? `<br><b>Hors tolérance : ${r.len > BACKYARD.dist ? "+" : "−"}${Math.abs(r.len - BACKYARD.dist)} m</b>` : "";
     return `${title}<div class="card ${i === selected ? "on" : ""}" style="--c:${COLORS[i]}" data-i="${i}">
-      <span class="dot"></span><span class="t">Boucle ${"ABCDEF"[i]} · ${km.toLocaleString("fr-FR", { maximumFractionDigits: r.backyard ? 2 : 1 })} km</span>
-      <span class="s">${Math.round(r.asc)} m D+ · ≈ ${fmtTime(min)} · ${Math.round(r.natPct * 100)} % nature · ${Math.round(r.overlap * 100)} % en double${r.backyard ? `<br>${r.tooFar ? `<b>Hors tolérance : ${r.len > BACKYARD.dist ? "+" : "−"}${Math.abs(r.len - BACKYARD.dist)} m</b><br>` : ""}${min <= 60 ? `Repos par heure : ${restText(min)}` : "Trop lent : le tour dépasse 1 h"}` : ""}${where}${r.away ? `<br>Départ à ${r.away} m (${r.dir}) <button class="use" data-use="${i}">Partir d'ici</button>` : ""}</span>
+      <span class="tag">${"ABCDEF"[i]}</span><span class="t">${kmTxt}<small>km</small></span>
+      <span class="s">${stats}${far}${where}${r.away ? `<br>Départ à ${r.away} m (${r.dir}) <button class="use" data-use="${i}">Partir d'ici</button>` : ""}</span>
+      ${r.backyard ? hourBar(min) : ""}
     </div>`;
   }).join("");
 }
@@ -1004,6 +1035,8 @@ function progress(p) {
   if (p != null) bar.firstElementChild.style.width = `${Math.round(p * 100)}%`;
 }
 function escapeHtml(s) { return s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+
+$("#sign").textContent = `© ${new Date().getFullYear()} Arnaud Duthoit`;
 
 /* ---------------- Restauration des derniers réglages ---------------- */
 const f = store.get("form");
