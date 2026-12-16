@@ -1,16 +1,19 @@
 # Roadmap
 
-Idées d'amélioration, avec les pistes techniques repérées. Rien n'est commencé.
+Idées d'amélioration, avec les pistes techniques repérées.
 
-## 1. Backyard : départ sur un parking ou un lieu pratique
+## 1. Backyard : départ sur un parking ou un lieu pratique — fait (première version)
 
-Pour une backyard, le départ sert aussi de base entre deux tours : se garer, poser une table, se reposer.
+En mode Backyard, la case « Proposer des départs pratiques » cherche dans un rayon de 3 km les parkings,
+stades, équipements sportifs et aires de détente (BD TOPO de l'IGN), complétés par les toilettes, points d'eau,
+aires de pique-nique et abris d'OpenStreetMap (Overpass). Les 5 lieux les mieux notés servent de départ ;
+la meilleure boucle de chacun s'affiche sous « Départs pratiques ».
 
-- Chercher autour du départ choisi les lieux utiles dans OpenStreetMap, via l'API Overpass (gratuite, sans clé) :
-  parkings (`amenity=parking`), aires de pique-nique (`leisure=picnic_site`), points d'eau (`amenity=drinking_water`), toilettes (`amenity=toilets`), salles ou terrains de sport.
-- Lancer la recherche de boucles depuis ces lieux (ce que fait déjà la recherche de « départs proches », mais avec des points choisis au hasard).
-- Classer les boucles en tenant compte de la qualité du départ, et afficher sur la carte ce qu'il y a sur place.
-- À vérifier : la taille et l'accès des parkings (`capacity`, `access`, `fee`) sont souvent absents dans OSM.
+Reste à faire :
+- Overpass est souvent saturé : sans lui, toilettes et eau ne sont pas vérifiées (l'appli le signale).
+  Piste : extraire ces lieux une fois pour toutes d'un fichier OSM régional, en local.
+- Le nombre de places est estimé d'après la surface (25 m² par place) : il peut être surestimé.
+- Avec beaucoup de lieux difficiles, la recherche peut prendre jusqu'à 10 à 11 s.
 
 ## 2. Éviter les routes dangereuses
 

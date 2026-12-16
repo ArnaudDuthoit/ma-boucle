@@ -17,6 +17,7 @@
     }
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   html, body { height: 100%; margin: 0; }
   body {
     background: var(--bg); color: var(--ink);
@@ -48,6 +49,7 @@
   #sugg:empty { display: none; }
   #sugg li { padding: 7px 9px; border-radius: 6px; cursor: pointer; font-size: 14px; }
   #sugg li:hover, #sugg li.on { background: var(--soft); }
+  #sugg li small { display: block; font-size: 12px; color: var(--muted); }
   button { font: inherit; cursor: pointer; border: 1px solid var(--line); background: var(--bg);
            color: var(--ink); border-radius: 9px; padding: 8px 10px; }
   button:disabled { opacity: .5; cursor: default; }
@@ -64,8 +66,13 @@
   .seg.two { grid-template-columns: 1fr 1fr; }
   .hint { margin-top: 8px; font-size: 13px; color: var(--muted); }
   .group { margin: 14px 0 8px; font-weight: 700; }
+  .group small { display: block; font-weight: 400; font-size: 12px; color: var(--muted); }
+  .check { display: flex; gap: 8px; align-items: flex-start; text-transform: none; letter-spacing: 0;
+           font-weight: 400; font-size: 13px; color: var(--ink); margin-top: 10px; cursor: pointer; }
+  .check input { margin-top: 2px; accent-color: var(--accent); }
+  .site { color: var(--ink); }
   .use { padding: 3px 8px; font-size: 12px; margin-left: 4px; }
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: end; }
   #status { margin-top: 10px; font-size: 13px; color: var(--muted); min-height: 1.4em; }
   #status.err { color: #c0392b; }
   .bar { height: 4px; background: var(--line); border-radius: 2px; overflow: hidden; margin-top: 6px; }
@@ -110,6 +117,8 @@
       <button data-v="backyard">Backyard</button>
     </div>
     <div id="byInfo" class="hint" hidden>Une boucle de 6,706 km, à refaire au départ de chaque heure.</div>
+    <label class="check" id="siteBox" hidden><input type="checkbox" id="sites" checked>
+      Proposer des départs pratiques (parkings, stades, aires de détente)</label>
 
     <div id="distBox">
     <label for="dist">Distance</label>
@@ -128,7 +137,7 @@
 
     <div class="grid2">
       <div><label for="dplus">D+ visé (m)</label><input id="dplus" type="number" min="0" step="10" placeholder="libre"></div>
-      <div><label for="pace">Allure (min/km)</label><input id="pace" type="text" value="6:00"></div>
+      <div><label for="pace" id="paceLabel">Allure (min/km)</label><input id="pace" type="text" value="6:00" title="Allure en minutes par kilomètre, par exemple 7:30"></div>
     </div>
 
     <button id="go" class="primary" disabled>Choisis un départ</button>
@@ -183,7 +192,8 @@ map.on("baselayerchange", (e) => store.set("layer", e.name));
 
 let start = null, startMarker = null;
 let routes = [], selected = -1, routeLayers = [], kmLayer = L.layerGroup().addTo(map), hoverDot = null;
-let abortCtl = null, altMarker = null;
+let abortCtl = null, altMarker = null, siteNote = "";
+const sitesLayer = L.layerGroup().addTo(map);
 
 map.on("click", (e) => setStart(e.latlng.lat, e.latlng.lng));
 
@@ -201,7 +211,35 @@ function setStart(lat, lon, label) {
 
 /* ---------------- Géocodage IGN ---------------- */
 const GEO = "https://data.geopf.fr/geocodage";
-let suggTimer = null, suggItems = [], suggActive = -1;
+let suggTimer = null, suggItems = [], suggActive = -1, suggSeq = 0;
+const first = (v) => [].concat(v ?? [])[0] || "";
+const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+/** Suggestion lisible : nom, puis nature du lieu et commune. */
+function suggestion(f) {
+  const p = f.properties, poi = p._type === "poi", cats = [].concat(p.category ?? []);
+  const commune = cats.includes("commune");
+  const name = p.label && !poi ? (p.type === "municipality" ? p.name : p.label) : first(p.name) || p.toponym || "Lieu";
+  const kind = poi ? cap(cats.find((c) => !/^(administratif|zone d'activité ou d'intérêt|zone d'habitation)$/.test(c)) || cats[0] || "lieu")
+    : { municipality: "Commune", street: "Voie", housenumber: "Adresse", locality: "Lieu-dit" }[p.type] || "Adresse";
+  const where = [first(p.postcode), first(p.city)].filter(Boolean).join(" ");
+  const detail = p.type === "municipality" ? [kind, where, p.context?.split(", ")[1]].filter(Boolean).join(" · ")
+    : p.label && !poi ? kind : [kind, where].filter(Boolean).join(" · ");
+  return { label: name, detail, city: first(p.city) || (p.type === "municipality" || commune ? name : ""),
+    lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], admin: p.type === "municipality" ||
+      commune || cats.includes("lieu-dit habité") };
+}
+/** Un même lieu revient sous plusieurs fiches IGN (commune, lieu-dit, adresse) : on n'en garde qu'une. */
+function dedupe(items) {
+  const norm = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+  const out = [];
+  for (const it of items) {
+    const twin = out.find((o) => norm(o.label) === norm(it.label) && norm(o.city) === norm(it.city) &&
+      hav([o.lat, o.lon], [it.lat, it.lon]) < (o.admin || it.admin ? 6000 : o.detail === it.detail ? 1500 : 150));
+    if (!twin) out.push(it);
+    else if (it.detail.startsWith("Commune") && !twin.detail.startsWith("Commune")) Object.assign(twin, it);
+  }
+  return out;
+}
 $("#q").addEventListener("input", (e) => {
   clearTimeout(suggTimer);
   const q = e.target.value.trim();
@@ -209,14 +247,18 @@ $("#q").addEventListener("input", (e) => {
   suggTimer = setTimeout(async () => {
     const c = map.getCenter();
     const near = map.getZoom() > 8 ? `&lat=${c.lat}&lon=${c.lng}` : "";
+    const seq = ++suggSeq;
     try {
-      const r = await fetch(`${GEO}/search/?q=${encodeURIComponent(q)}&autocomplete=1&limit=6&index=address,poi${near}`);
+      const r = await fetch(`${GEO}/search/?q=${encodeURIComponent(q)}&autocomplete=1&limit=10&index=address,poi${near}`);
       const j = await r.json();
-      renderSugg(j.features.map((f) => ({
-        label: f.properties.label || [].concat(f.properties.name || [])[0] || "Lieu",
-        lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0],
-      })));
-    } catch { renderSugg([]); }
+      if (seq !== suggSeq) return;   // réponse dépassée par une frappe plus récente
+      const items = dedupe(j.features.map(suggestion)).slice(0, 6);
+      // Vrais homonymes (deux oratoires…) : la distance au centre de la carte les distingue
+      const twins = items.filter((it) => items.some((o) => o !== it && o.label === it.label && o.detail === it.detail));
+      for (const it of twins)
+        it.detail += ` · à ${(hav([c.lat, c.lng], [it.lat, it.lon]) / 1000).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} km`;
+      renderSugg(items);
+    } catch { if (seq === suggSeq) renderSugg([]); }
   }, 250);
 });
 $("#q").addEventListener("keydown", (e) => {
@@ -233,7 +275,8 @@ function renderSugg(items) {
   if (items !== suggItems) suggActive = -1;
   suggItems = items;
   $("#sugg").innerHTML = items.map((it, i) =>
-    `<li data-i="${i}" class="${i === suggActive ? "on" : ""}">${escapeHtml(it.label)}</li>`).join("");
+    `<li data-i="${i}" class="${i === suggActive ? "on" : ""}">${escapeHtml(it.label)}` +
+    `${it.detail ? `<small>${escapeHtml(it.detail)}</small>` : ""}</li>`).join("");
 }
 $("#sugg").addEventListener("click", (e) => { const li = e.target.closest("li"); if (li) pickSugg(+li.dataset.i); });
 function pickSugg(i) {
@@ -274,21 +317,31 @@ $("#surface").addEventListener("click", (e) => {
   saveForm();
 });
 let mode = "libre";
+// Une allure par mode : la backyard se court plus lentement (marche dans les côtes, fatigue)
+const paces = { libre: "6:00", backyard: "7:30" };
 function setMode(m) {
   mode = m === "backyard" ? m : "libre";
+  $("#pace").value = paces[mode];
+  $("#paceLabel").textContent = mode === "backyard" ? "Allure backyard" : "Allure (min/km)";
   [...$("#mode").children].forEach((x) => x.classList.toggle("on", x.dataset.v === mode));
   $("#distBox").hidden = mode === "backyard";
   $("#byInfo").hidden = mode !== "backyard";
+  $("#siteBox").hidden = mode !== "backyard";
 }
 $("#mode").addEventListener("click", (e) => {
   const b = e.target.closest("button"); if (b) { setMode(b.dataset.v); saveForm(); }
 });
 $("#dplus").addEventListener("change", saveForm);
-$("#pace").addEventListener("change", () => { saveForm(); if (routes.length) renderCards(); });
-function saveForm() { store.set("form", { mode, dist: distEl.value, surface, dplus: $("#dplus").value, pace: $("#pace").value }); }
-function paceMin() {
-  const m = $("#pace").value.trim().match(/^(\d+)(?:[:'h,.](\d{1,2}))?$/);
-  return m ? +m[1] + (m[2] ? +m[2].padEnd(2, "0") / 60 : 0) : 6;
+$("#sites").addEventListener("change", saveForm);
+$("#pace").addEventListener("change", () => {
+  paces[mode] = $("#pace").value.trim() || paces[mode];
+  saveForm(); if (routes.length) renderCards();
+});
+function saveForm() { store.set("form", { mode, sites: $("#sites").checked, dist: distEl.value, surface, dplus: $("#dplus").value, paces }); }
+/** Allure en minutes par km du mode demandé (6:00 ou 7:30 si la saisie est illisible). */
+function paceMin(m = mode) {
+  const x = paces[m].match(/^(\d+)(?:[:'h,.](\d{1,2}))?$/);
+  return x ? +x[1] + (x[2] ? +x[2].padEnd(2, "0") / 60 : 0) : m === "backyard" ? 7.5 : 6;
 }
 
 /* ---------------- Géométrie ---------------- */
@@ -441,6 +494,162 @@ const REQ_TIMEOUT = 6000, PHASE_MS = 12000;   // délais max : une requête, une
 const REQ_GAP = 0;          // ms minimum entre deux requêtes BRouter
 const distFrom = (o, r) => Math.round(hav(o, r.coords[0]));
 
+/* ---------------- Départs pratiques (backyard) ---------------- */
+// Lieux où poser sa base entre deux tours. Parkings, stades et aires de détente viennent de
+// la BD TOPO de l'IGN (fiable) ; toilettes, eau et pique-nique d'OpenStreetMap via Overpass
+// (serveurs publics souvent saturés : si aucun ne répond, on fait sans).
+const SITES = { radius: 3000, max: 5, minGap: 400, near: 250, budget: 96, ms: 8000 };
+const IGN_WFS = "https://data.geopf.fr/wfs/ows?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature" +
+  "&OUTPUTFORMAT=application/json&SRSNAME=EPSG:4326&COUNT=1000";
+const OVERPASS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter",
+  "https://overpass.private.coffee/api/interpreter"];
+const SITE_KIND = { parking: "Parking", sport: "Équipement sportif", detente: "Aire de détente",
+  picnic: "Aire de pique-nique", camping: "Camping" };
+const IGN_ZONE = { "Stade": "sport", "Complexe sportif couvert": "sport", "Autre équipement sportif": "sport",
+  "Piscine": "sport", "Aire de détente": "detente", "Camping": "camping" };
+
+/** Centre et surface (m²) d'une géométrie GeoJSON quelconque. */
+function geoCenter(g) {
+  const pts = [];
+  const walk = (c) => (typeof c[0] === "number" ? pts.push(c) : c.forEach(walk));
+  walk(g.coordinates);
+  const lat = pts.reduce((a, c) => a + c[1], 0) / pts.length, lon = pts.reduce((a, c) => a + c[0], 0) / pts.length;
+  let area = 0;
+  const polys = g.type === "Polygon" ? [g.coordinates] : g.type === "MultiPolygon" ? g.coordinates : [];
+  const kx = 111320 * Math.cos(rad(lat)), ky = 110540;
+  for (const ring of polys.map((pl) => pl[0])) {
+    let a = 0;
+    for (let i = 0; i < ring.length - 1; i++)
+      a += ring[i][0] * kx * ring[i + 1][1] * ky - ring[i + 1][0] * kx * ring[i][1] * ky;
+    area += Math.abs(a) / 2;
+  }
+  return { pt: [lat, lon], area };
+}
+
+async function fetchJson(url, opts, ms) {
+  const res = await fetch(url, { ...opts, signal: AbortSignal.any([opts.signal, AbortSignal.timeout(ms)]) });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+async function ignPlaces(origin, signal) {
+  const d = SITES.radius / 111000, e = d / Math.cos(rad(origin[0]));
+  const bbox = `&BBOX=${origin[1] - e},${origin[0] - d},${origin[1] + e},${origin[0] + d},CRS:84`;
+  const [tr, zo] = await Promise.all(["BDTOPO_V3:equipement_de_transport", "BDTOPO_V3:zone_d_activite_ou_d_interet"]
+    .map((t) => fetchJson(`${IGN_WFS}&TYPENAMES=${t}${bbox}`, { signal }, 12000)));
+  const out = [];
+  for (const f of tr.features) {
+    const q = f.properties;
+    if (q.nature !== "Parking" || q.etat_de_l_objet !== "En service" || !f.geometry) continue;
+    out.push({ kind: "parking", name: q.toponyme || null, ...geoCenter(f.geometry) });
+  }
+  for (const f of zo.features) {
+    const q = f.properties, kind = IGN_ZONE[q.nature];
+    if (!kind || q.etat_de_l_objet !== "En service" || !f.geometry) continue;
+    out.push({ kind, name: q.toponyme || q.nature, ...geoCenter(f.geometry) });
+  }
+  return out;
+}
+
+async function osmPlaces(origin, signal) {
+  const a = `(around:${SITES.radius + SITES.near},${origin[0].toFixed(5)},${origin[1].toFixed(5)})`;
+  const q = `[out:json][timeout:15];(nwr["amenity"~"^(parking|toilets|drinking_water|shelter)$"]${a};` +
+    `nwr["leisure"="picnic_site"]${a};nwr["amenity"="water_point"]${a};);out center tags;`;
+  for (const url of OVERPASS) {
+    try {
+      const j = await fetchJson(url, { method: "POST", body: new URLSearchParams({ data: q }), signal }, 9000);
+      return j.elements.map((el) => {
+        const t = el.tags || {}, c = el.center || el;
+        const kind = t.leisure === "picnic_site" ? "picnic" : t.amenity === "water_point" ? "drinking_water" : t.amenity;
+        const bad = kind === "parking" && (/^(private|no|customers|permissive_no)$/.test(t.access || "") ||
+          /^(street_side|lane|underground|multi-storey|rooftop)$/.test(t.parking || ""));
+        return bad || c.lat == null ? null : { kind, name: t.name || null, pt: [c.lat, c.lon], area: 0, fee: t.fee === "yes",
+          capacity: +t.capacity || null };
+      }).filter(Boolean);
+    } catch (e) { if (signal.aborted) throw e; }
+  }
+  return null;   // aucun serveur Overpass n'a répondu
+}
+
+/** Lieux de départ candidats, notés selon leur intérêt logistique. */
+async function findSites(origin, signal) {
+  const [ign, osm] = await Promise.all([
+    ignPlaces(origin, signal).catch((e) => { if (signal.aborted) throw e; return null; }),
+    osmPlaces(origin, signal)]);
+  if (!ign && !osm) return { sites: [], ign: false, osm: false };
+  const all = [...(ign || []), ...(osm || [])];
+  const near = (p, kinds, r = SITES.near) => all.filter((x) => kinds.includes(x.kind) && x !== p && hav(p.pt, x.pt) <= r);
+  // Fusion IGN/OSM : un parking OSM à moins de 60 m d'un parking IGN est le même.
+  const bases = [];
+  for (const p of all.filter((x) => SITE_KIND[x.kind])) {
+    const twin = bases.find((b) => b.kind === p.kind && hav(b.pt, p.pt) < 60);
+    if (twin) { twin.name ||= p.name; twin.capacity ||= p.capacity; twin.fee ||= p.fee; twin.area ||= p.area; }
+    else bases.push({ ...p });
+  }
+  const sites = [];
+  for (const b of bases) {
+    const dist = hav(origin, b.pt);
+    if (dist > SITES.radius) continue;
+    if (b.kind === "parking" && b.area && b.area < 250 && !b.capacity) continue;   // quelques places de rue
+    // Lieu adossé à un parking : la base (et le départ) se fait sur le parking le plus grand
+    const lot = b.kind === "parking" ? null : near(b, ["parking"])
+      .filter((x) => !(x.area && x.area < 250 && !x.capacity))
+      .sort((x, y) => (y.capacity || y.area / 25) - (x.capacity || x.area / 25))[0];
+    const f = {
+      parking: b.kind === "parking" || !!lot,
+      toilets: near(b, ["toilets"]).length > 0,
+      water: near(b, ["drinking_water"]).length > 0,
+      picnic: b.kind === "picnic" || near(b, ["picnic"]).length > 0,
+      shelter: near(b, ["shelter"]).length > 0,
+      sport: b.kind === "sport" || near(b, ["sport"]).length > 0,
+    };
+    const src = b.kind === "parking" ? b : lot;
+    const places = src ? (src.capacity || (src.area ? Math.round(src.area / 25) : null)) : null;   // ~25 m² par place
+    let score = { parking: 2, sport: 1.5, detente: 1.5, picnic: 1, camping: 1 }[b.kind];
+    if (places) score += Math.min(1.5, Math.max(0, Math.log10(places / 10)));
+    if (f.parking && b.kind !== "parking") score += 1.5;
+    if (!f.parking) score -= 1;          // venir en voiture compte pour une backyard
+    if (b.fee) score -= 0.5;
+    score += f.toilets * 1.5 + f.water * 1.5 + (f.picnic && b.kind !== "picnic") * 1 + f.shelter * 0.5 +
+      (f.sport && b.kind !== "sport") * 0.5;
+    score -= dist / SITES.radius;        // à intérêt égal, le plus proche
+    if (score < 1) continue;             // rien d'utile pour une base
+    sites.push({ ...b, pt: lot ? lot.pt : b.pt, places, f, score, dist: Math.round(dist) });
+  }
+  sites.sort((x, y) => y.score - x.score);
+  const chosen = [];
+  for (const s of sites) if (chosen.length < SITES.max && chosen.every((c) => hav(c.pt, s.pt) >= SITES.minGap)) chosen.push(s);
+  return { sites: chosen, ign: !!ign, osm: !!osm };
+}
+
+/** Nom de rue pour les lieux sans nom (géocodage inverse IGN), seulement pour ceux affichés. */
+async function nameSites(sites) {
+  await Promise.all(sites.filter((s) => !s.name && !s.street).map(async (s) => {
+    try {
+      const j = await fetchJson(`${GEO}/reverse/?lon=${s.pt[1]}&lat=${s.pt[0]}&limit=1&index=address`,
+        { signal: new AbortController().signal }, 3000);
+      const p = j.features[0]?.properties;
+      if (p) s.street = p.street || p.name ? `${p.street || p.name}, ${p.city}` : p.city;
+    } catch {}
+  }));
+}
+function siteLabel(s) {
+  if (!s.name) return s.street ? `${SITE_KIND[s.kind]}, ${s.street}` : SITE_KIND[s.kind];
+  return s.kind === "parking" && !/^parking/i.test(s.name) ? `Parking ${s.name}` : s.name;
+}
+function siteFeatures(s) {
+  const t = [];
+  if (s.kind === "parking" && s.places) t.push(`≈ ${s.places} places`);
+  else if (s.f.parking) t.push(s.places ? `parking ≈ ${s.places} places` : "parking");
+  if (s.f.toilets) t.push("toilettes");
+  if (s.f.water) t.push("point d'eau");
+  if (s.f.picnic && s.kind !== "picnic") t.push("pique-nique");
+  if (s.f.shelter) t.push("abri");
+  if (s.f.sport && s.kind !== "sport") t.push("équipement sportif");
+  if (s.fee) t.push("payant");
+  return t.join(" · ");
+}
+
 /** Boucle sans son « manche » : le tronçon d'accès fait à l'aller ET au retour. */
 function withoutStem(r) {
   const c = r.coords, same = (p, q) => Math.abs(p[0] - q[0]) < 1e-6 && Math.abs(p[1] - q[1]) < 1e-6;
@@ -464,16 +673,19 @@ async function generate() {
   const fallback = by ? BACKYARD.fallbackErr : 0.25;
   const maxIter = by ? BACKYARD.iter : MAX_ITER;
   const cands = [], learned = [];
+  const wantSites = by && $("#sites").checked;
+  const sitesP = wantSites ? findSites(origin, ctl.signal).catch(() => null) : null;
   let used = 0, limited = false, lastReq = 0, deadline = Date.now() + PHASE_MS;
 
   clearRoutes();
   $("#go").disabled = true;
   progress(0);
 
-  const isOwn = (r) => distFrom(origin, r) <= 150;
+  const isOwn = (r) => !r.site && distFrom(origin, r) <= 150;
+  const atSite = (r) => r.site && distFrom(r.site.pt, r) <= 150;
   const isGood = (r) => r.err <= maxErr && r.overlap <= GOOD_OVERLAP;
-  const add = (r) => {
-    r.err = Math.abs(r.len - D) / D; r.backyard = by;
+  const add = (r, site) => {
+    r.site = site; r.err = Math.abs(r.len - D) / D; r.backyard = by;
     r.tooFar = by && r.err > maxErr;
     if (r.err <= fallback && analyse(r).overlap <= 0.3) cands.push(r);
   };
@@ -500,10 +712,10 @@ async function generate() {
   }
 
   /** Cherche des boucles depuis `from` dans `n` directions. */
-  async function explore(from, n, iter, budget, enough, label) {
+  async function explore(from, n, iter, budget, enough, label, site = null) {
     const stop = used + budget, offset = Math.random() * 360;
     const order = Array.from({ length: n }, (_, k) => {
-      const i = n === 48 ? (k * 5) % 48 : k;   // ordre dispersé
+      const i = n >= 16 ? (k * 5) % n : k;   // ordre dispersé
       return { brg: (offset + i * 360 / n) % 360, shape: i % 2 ? "tri" : "circle", reverse: i % 4 >= 2, scale: 1 };
     });
     const finished = () => limited || ctl.signal.aborted || used >= stop || Date.now() > deadline || enough();
@@ -524,9 +736,9 @@ async function generate() {
         status(`${label} ${used} essais`);
         const err = Math.abs(r.len - D) / D;
         if (err < 0.15) learned.push(sent);
-        add(r);
+        add(r, site);
         const loop = withoutStem(r);   // même tracé, départ déplacé au début de la vraie boucle
-        if (loop) add(loop);
+        if (loop) add(loop, site);
         if (err < tol) break;
         const pt = { s: sent, len: r.len };
         if (r.len > D) over = pt; else under = pt;
@@ -553,6 +765,19 @@ async function generate() {
       await explore(dest(origin, base + i * 360 / NEARBY.starts, [700, 1100, 1500][i % 3]), 4, 3,
         NEARBY.budget / NEARBY.starts, () => nearGood() >= 2, "Recherche dans les environs…");
   }
+  // 3. Backyard : boucles depuis les lieux pratiques des environs
+  let found = null;
+  if (sitesP && !limited && !ctl.signal.aborted) {
+    status("Recherche des parkings et lieux pratiques…");
+    found = await sitesP;
+    for (const site of found?.sites || []) {
+      if (limited || ctl.signal.aborted) break;
+      deadline = Date.now() + SITES.ms;
+      await explore(site.pt, 16, maxIter, SITES.budget,
+        () => cands.some((r) => r.site === site && atSite(r) && isGood(r) && r.err < tol * 2),   // une seule boucle affichée par lieu
+        `Recherche depuis ${siteLabel(site)}…`, site);
+    }
+  }
   if (ctl.signal.aborted) return;
   $("#go").disabled = false;
   progress(null);
@@ -562,13 +787,32 @@ async function generate() {
   const own = pick(ownList.filter(isGood), 3);
   own.push(...pick(ownList.filter((r) => !isGood(r)), 3 - own.length, own));
   const ref = own.length ? score(own[0]) : Infinity;
-  const elsewhere = cands.filter((r) => !isOwn(r) && distFrom(origin, r) <= NEARBY.radius);
+  const elsewhere = cands.filter((r) => !r.site && !isOwn(r) && distFrom(origin, r) <= NEARBY.radius);
   // S'éloigner de 1 km « coûte » 0,1 point ; une bonne boucle passe d'office
   // devant un départ qui n'en offre aucune.
   const near = pick(elsewhere.filter((r) => score(r) + distFrom(origin, r) / 10000 < ref ||
     (isGood(r) && (!own.length || !isGood(own[0])))), 3);
-  near.forEach((r) => { r.away = distFrom(origin, r); r.dir = compass(origin, r.coords[0]); });
-  routes = [...own, ...near];
+  // Lieux pratiques : la meilleure boucle de chaque lieu, les mieux équipés d'abord
+  const bySite = new Map();
+  for (const r of cands.filter((r) => atSite(r) && isGood(r)))
+    if (!bySite.has(r.site) || score(r) < score(bySite.get(r.site))) bySite.set(r.site, r);
+  const siteRoutes = [];
+  for (const r of [...bySite.values()].sort((x, y) => (score(x) - x.site.score * 0.15) - (score(y) - y.site.score * 0.15)))
+    if (siteRoutes.length < 3 && [...own, ...siteRoutes].every((c) => jaccard(c.cells, r.cells) < 0.45)) siteRoutes.push(r);
+  const shownNear = siteRoutes.length ? [] : near;
+  own.forEach((r) => { r.group = "own"; });
+  siteRoutes.forEach((r) => { r.group = "site"; });
+  shownNear.forEach((r) => { r.group = "near"; });
+  [...siteRoutes, ...shownNear].forEach((r) => { r.away = distFrom(origin, r); r.dir = compass(origin, r.coords[0]); });
+  routes = [...own, ...siteRoutes, ...shownNear];
+  siteNote = !wantSites ? "" : !found || (!found.sites.length && !found.ign && !found.osm)
+    ? "Lieux pratiques indisponibles : l'IGN et OpenStreetMap ne répondent pas."
+    : !found.sites.length ? "Aucun parking ou lieu pratique trouvé à moins de 3 km."
+    : !siteRoutes.length ? `${found.sites.length} lieux pratiques trouvés, mais aucune boucle correcte depuis eux.`
+    : !found.osm ? "Toilettes et points d'eau non vérifiés (OpenStreetMap ne répond pas)." : "";
+  await nameSites(siteRoutes.map((r) => r.site));
+  if (ctl.signal.aborted) return;
+  drawSites(found?.sites || []);
 
   if (!routes.length) return status(limited === "off" ? "BRouter ne répond pas. Ferme l'appli et relance lancer.bat."
     : limited === "zone" ? "Zone non installée : la carte de calcul couvre 0–5° Est et 45–55° Nord (de Lyon à Lille)."
@@ -576,11 +820,12 @@ async function generate() {
     ? "BRouter limite les requêtes pour le moment. Attends quelques minutes avant de relancer."
     : "Aucune boucle correcte ici ni dans les environs. Relance, ou déplace le départ.", true);
   const msg = [];
-  if (!own.some(isGood)) msg.push("Pas de bonne boucle depuis ton départ" + (near.length ? " : regarde les propositions proches." : "."));
+  if (siteNote && !siteRoutes.length) msg.push(siteNote);
+  if (!own.some(isGood)) msg.push("Pas de bonne boucle depuis ton départ" + (shownNear.length || siteRoutes.length ? " : regarde les propositions plus bas." : "."));
   if (limited) msg.push(limited === "zone" ? "Bord de la zone installée : résultats partiels." : "BRouter s'est interrompu : résultats partiels.");
   status(msg.join(" "), msg.length > 0);
   drawRoutes();
-  select(own.some(isGood) || !near.length ? 0 : own.length);
+  select(own.some(isGood) || own.length === routes.length ? 0 : own.length);
 }
 function compass(a, b) {
   const dy = b[0] - a[0], dx = (b[1] - a[1]) * Math.cos(rad(a[0]));
@@ -589,12 +834,19 @@ function compass(a, b) {
 }
 function clearRoutes() {
   routeLayers.forEach((l) => l.remove()); routeLayers = [];
-  kmLayer.clearLayers(); altMarker?.remove(); altMarker = null; hoverDot?.remove(); hoverDot = null;
+  kmLayer.clearLayers(); sitesLayer.clearLayers(); siteNote = ""; altMarker?.remove(); altMarker = null; hoverDot?.remove(); hoverDot = null;
   routes = []; selected = -1; prof = null;
   $("#results").innerHTML = ""; $("#profileBox").hidden = true;
 }
 
 /* ---------------- Affichage ---------------- */
+function drawSites(sites) {
+  sitesLayer.clearLayers();
+  for (const s of sites)
+    L.circleMarker(s.pt, { radius: 6, color: "#1d4ed8", weight: 2, fillColor: "#fff", fillOpacity: 1 })
+      .bindTooltip(`${escapeHtml(siteLabel(s))}${siteFeatures(s) ? `<br>${escapeHtml(siteFeatures(s))}` : ""}`)
+      .addTo(sitesLayer);
+}
 function drawRoutes() {
   routeLayers.forEach((l) => l.remove());
   routeLayers = routes.map((r, i) => {
@@ -613,7 +865,7 @@ function select(i) {
   altMarker?.remove(); altMarker = null;
   if (routes[i].away) altMarker = L.circleMarker(routes[i].coords[0].slice(0, 2),
     { radius: 9, color: "#fff", weight: 3, fillColor: COLORS[i], fillOpacity: 1 })
-    .addTo(map).bindTooltip("Départ proposé", { permanent: true, direction: "top", offset: [0, -8] });
+    .addTo(map).bindTooltip(routes[i].site ? escapeHtml(siteLabel(routes[i].site)) : "Départ proposé", { permanent: true, direction: "top", offset: [0, -8] });
   renderCards();
   drawProfile();
 }
@@ -639,14 +891,17 @@ function restText(min) {
   return `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, "0")} s`;
 }
 function renderCards() {
-  const pace = paceMin();
+  const pace = { libre: paceMin("libre"), backyard: paceMin("backyard") };
   $("#results").innerHTML = routes.map((r, i) => {
     const km = r.len / 1000;
-    const min = km * pace + r.asc / 600 * 60;   // +1 h pour 600 m de D+
-    const title = r.away && !routes[i - 1]?.away ? `<div class="group">Meilleures boucles à proximité</div>` : "";
+    const min = km * pace[r.backyard ? "backyard" : "libre"] + r.asc / 600 * 60;   // +1 h pour 600 m de D+
+    const head = { site: "Départs pratiques", near: "Meilleures boucles à proximité" }[r.group];
+    const note = r.group === "site" && siteNote ? `<small>${escapeHtml(siteNote)}</small>` : "";
+    const title = head && routes[i - 1]?.group !== r.group ? `<div class="group">${head}${note}</div>` : "";
+    const where = r.site ? `<br><b class="site">${escapeHtml(siteLabel(r.site))}</b>${siteFeatures(r.site) ? ` · ${escapeHtml(siteFeatures(r.site))}` : ""}` : "";
     return `${title}<div class="card ${i === selected ? "on" : ""}" style="--c:${COLORS[i]}" data-i="${i}">
       <span class="dot"></span><span class="t">Boucle ${"ABCDEF"[i]} · ${km.toLocaleString("fr-FR", { maximumFractionDigits: r.backyard ? 2 : 1 })} km</span>
-      <span class="s">${Math.round(r.asc)} m D+ · ≈ ${fmtTime(min)} · ${Math.round(r.natPct * 100)} % nature · ${Math.round(r.overlap * 100)} % en double${r.backyard ? `<br>${r.tooFar ? `<b>Hors tolérance : ${r.len > BACKYARD.dist ? "+" : "−"}${Math.abs(r.len - BACKYARD.dist)} m</b><br>` : ""}${min <= 60 ? `Repos par heure : ${restText(min)}` : "Trop lent : le tour dépasse 1 h"}` : ""}${r.away ? `<br>Départ à ${r.away} m (${r.dir}) <button class="use" data-use="${i}">Partir d'ici</button>` : ""}</span>
+      <span class="s">${Math.round(r.asc)} m D+ · ≈ ${fmtTime(min)} · ${Math.round(r.natPct * 100)} % nature · ${Math.round(r.overlap * 100)} % en double${r.backyard ? `<br>${r.tooFar ? `<b>Hors tolérance : ${r.len > BACKYARD.dist ? "+" : "−"}${Math.abs(r.len - BACKYARD.dist)} m</b><br>` : ""}${min <= 60 ? `Repos par heure : ${restText(min)}` : "Trop lent : le tour dépasse 1 h"}` : ""}${where}${r.away ? `<br>Départ à ${r.away} m (${r.dir}) <button class="use" data-use="${i}">Partir d'ici</button>` : ""}</span>
     </div>`;
   }).join("");
 }
@@ -654,8 +909,8 @@ $("#results").addEventListener("click", (e) => {
   const u = e.target.closest("[data-use]");
   if (u) {   // le départ proposé devient le départ : la boucle affichée est conservée
     const keep = routes[+u.dataset.use], p = keep.coords[0];
-    clearRoutes(); setStart(p[0], p[1]);
-    delete keep.away; routes = [keep]; drawRoutes(); select(0);
+    clearRoutes(); setStart(p[0], p[1], keep.site ? siteLabel(keep.site) : undefined);
+    delete keep.away; keep.group = "own"; routes = [keep]; drawRoutes(); select(0);
     return;
   }
   const c = e.target.closest(".card"); if (c) select(+c.dataset.i); });
@@ -753,8 +1008,10 @@ function escapeHtml(s) { return s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<"
 /* ---------------- Restauration des derniers réglages ---------------- */
 const f = store.get("form");
 if (f) {
-  distEl.value = f.dist || 10; $("#dplus").value = f.dplus || ""; $("#pace").value = f.pace || "6:00";
+  distEl.value = f.dist || 10; $("#dplus").value = f.dplus || "";
+  Object.assign(paces, f.paces || (f.pace ? { libre: f.pace } : {}));   // ancienne allure unique = mode Libre
   setMode(f.mode);
+  $("#sites").checked = f.sites !== false;
   surface = f.surface || "all";
   [...$("#surface").children].forEach((x) => x.classList.toggle("on", x.dataset.v === surface));
 }
