@@ -25,12 +25,17 @@ Prérequis : Python 3.
 3. Double-clic sur `lancer.bat` : l'appli s'ouvre sur http://localhost:8642/.
    Fermer la fenêtre noire arrête tout.
 
+## En ligne (VPS)
+
+L'appli peut aussi tourner dans un conteneur Docker derrière Traefik (`Dockerfile`), protégée par mot de passe.
+Marche à suivre : [deploiement/DEPLOIEMENT.md](deploiement/DEPLOIEMENT.md).
+
 ## Fonctionnement
 
 | Fichier | Rôle |
 |---|---|
 | `index.html` | Toute l'appli (carte Leaflet, génération des boucles, profil, GPX) |
-| `serveur.py` | Sert la page et lance BRouter sur 127.0.0.1:17777 |
+| `serveur.py` | Sert la page, lance BRouter (127.0.0.1:17777) et le relaie sur `/brouter` ; lieux OSM sur `/lieux` |
 | `profils/` | Profils de routage adaptés à la course (route, mixte, trail) |
 | `installer.py` | Télécharge Java, BRouter et les cartes ; `--lieux` : extrait OSM et lieux utiles |
 | `lieux.py` | Tire d'un extrait OSM les lampadaires, toilettes, points d'eau… (`brouter/lieux.json`, servi sur `/lieux`) |

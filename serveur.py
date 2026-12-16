@@ -1,20 +1,31 @@
-"""Ma Boucle : démarre BRouter (calcul d'itinéraire) et la page web, en local uniquement."""
+"""Ma Boucle : démarre BRouter (calcul d'itinéraire) et sert la page web.
+
+Sur le PC : `python serveur.py --ouvrir` (lancer.bat), tout en local sur 127.0.0.1.
+En conteneur (Dockerfile) : la configuration vient des variables d'environnement ci-dessous.
+
+La page n'appelle jamais BRouter directement : elle passe par /brouter, que ce serveur relaie
+vers BRouter, qui n'écoute que sur 127.0.0.1. C'est ce qui permet de l'utiliser depuis un téléphone.
+"""
 import functools
 import http.server
 import json
+import os
 import pathlib
 import shutil
 import subprocess
 import sys
+import urllib.error
 import urllib.parse
+import urllib.request
 import webbrowser
 
 ROOT = pathlib.Path(__file__).resolve().parent
-PORT, BROUTER_PORT = 8642, 17777
-BR = ROOT / "brouter"
-
-
-LIEUX = BR / "lieux.json"   # produit par lieux.py à partir d'un extrait OpenStreetMap régional
+DATA = pathlib.Path(os.environ.get("MA_BOUCLE_DATA", ROOT / "brouter"))   # java/, app/, segments4/, lieux.json
+HOST = os.environ.get("MA_BOUCLE_HOST", "127.0.0.1")    # 0.0.0.0 dans le conteneur
+PORT = int(os.environ.get("MA_BOUCLE_PORT", "8642"))
+BROUTER_PORT = int(os.environ.get("BROUTER_PORT", "17777"))
+BROUTER_MEM = os.environ.get("BROUTER_MEM", "512m")
+LIEUX = DATA / "lieux.json"   # produit par lieux.py à partir d'un extrait OpenStreetMap régional
 _lieux = {"mtime": None, "data": None}
 
 
@@ -34,16 +45,47 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.send_header("Cache-Control", "no-cache")   # toujours la dernière version de la page
         super().end_headers()
 
+    def log_message(self, *args):
+        pass
+
+    def send_json(self, code, body):
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_GET(self):
         url = urllib.parse.urlsplit(self.path)
-        if url.path != "/lieux":
+        if url.path == "/brouter":
+            return self.relay_brouter(url.query)
+        if url.path == "/lieux":
+            return self.serve_lieux(url.query)
+        if url.path == "/" or url.path.startswith("/index.html") or url.path == "/favicon.ico":
             return super().do_GET()
+        self.send_error(404)   # rien d'autre n'est servi (ni le code, ni les données brutes)
+
+    def relay_brouter(self, query):
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{BROUTER_PORT}/brouter?{query}", timeout=30) as r:
+                body, code, ctype = r.read(), r.status, r.headers.get("Content-Type", "application/json")
+        except urllib.error.HTTPError as e:   # BRouter répond 400/500 avec un message texte : on le transmet
+            body, code, ctype = e.read(), e.code, "text/plain; charset=utf-8"
+        except OSError:
+            body, code, ctype = b"BRouter ne repond pas", 502, "text/plain; charset=utf-8"
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def serve_lieux(self, query):
         # /lieux?bbox=sud,ouest,nord,est&types=lamp,toilets,... : lieux de la zone, au format JSON
         data = lieux()
         if data is None:
             self.send_error(404, "lieux.json absent : lance installer.bat --lieux")
             return
-        q = urllib.parse.parse_qs(url.query)
+        q = urllib.parse.parse_qs(query)
         try:
             s, w, n, e = (float(x) for x in q["bbox"][0].split(","))
         except (KeyError, ValueError):
@@ -51,35 +93,34 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         types = set(q.get("types", ["lamp,toilets,drinking_water,shelter,picnic,parking"])[0].split(","))
         inside = lambda p: s <= p[0] <= n and w <= p[1] <= e
-        body = json.dumps({
+        self.send_json(200, json.dumps({
             "date": data.get("date"),
             "lamps": [p for p in data["lamps"] if inside(p)] if "lamp" in types else [],
             "pois": [p for p in data["pois"] if p["k"] in types and inside(p["p"])],
-        }, separators=(",", ":")).encode("utf-8")
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        }, separators=(",", ":")).encode("utf-8"))
 
-    def log_message(self, *args):
-        pass
+
+def find_java():
+    """Java portable de installer.py (PC), sinon celui du système (conteneur)."""
+    local = next((DATA / "java").glob("*/bin/java.exe"), None) or next((DATA / "java").glob("*/bin/java"), None)
+    return str(local) if local else shutil.which("java")
 
 
 def main():
-    java = next((BR / "java").glob("*/bin/java.exe"), None)
-    jar = next((BR / "app").glob("brouter-*/brouter-*-all.jar"), None)
+    java = find_java()
+    jar = next((DATA / "app").glob("brouter-*/brouter-*-all.jar"), None)
     if not java or not jar:
         sys.exit("BRouter ou Java introuvable : lance d'abord installer.bat.")
+    if not list((DATA / "segments4").glob("*.rd5")):
+        sys.exit(f"Aucune carte dans {DATA / 'segments4'} : lance installer.bat (ou télécharge les fichiers .rd5).")
     for brf in (ROOT / "profils").glob("*.brf"):   # profils de course à jour
         shutil.copy(brf, jar.parent / "profiles2" / brf.name)
-    web = http.server.ThreadingHTTPServer(
-        ("127.0.0.1", PORT), functools.partial(Handler, directory=str(ROOT)))
-    (BR / "custom").mkdir(exist_ok=True)
+    web = http.server.ThreadingHTTPServer((HOST, PORT), functools.partial(Handler, directory=str(ROOT)))
+    (DATA / "custom").mkdir(exist_ok=True)
     proc = subprocess.Popen(
-        [str(java), "-Xmx512m", "-DmaxRunningTime=8", "-cp", str(jar), "btools.server.RouteServer",
-         str(BR / "segments4"), str(jar.parent / "profiles2"), str(BR / "custom"),
-         str(BROUTER_PORT), "8", "127.0.0.1"], cwd=str(BR),
+        [java, f"-Xmx{BROUTER_MEM}", "-DmaxRunningTime=8", "-cp", str(jar), "btools.server.RouteServer",
+         str(DATA / "segments4"), str(jar.parent / "profiles2"), str(DATA / "custom"),
+         str(BROUTER_PORT), "8", "127.0.0.1"], cwd=str(DATA),
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     print(f"Ma Boucle tourne sur http://localhost:{PORT}/  (ferme cette fenetre pour l'arreter)", flush=True)
     if "--ouvrir" in sys.argv:

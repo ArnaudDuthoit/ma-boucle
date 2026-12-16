@@ -195,7 +195,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
 /* ---------------- Réglages ---------------- */
-const BROUTER = "http://127.0.0.1:17777/brouter";   // BRouter local, lancé par serveur.py
+const BROUTER = "/brouter";   // relayé par serveur.py vers BRouter, qui n'écoute qu'en local
 const PROFILES = { road: "course-route", all: "course-mixte", trail: "course-trail" };
 // De nuit, le bleu Klein et le noir disparaissent sur fond sombre : on passe à des tons clairs
 const COLORS_NIGHT = ["#ff4f00", "#6f9bff", "#f2f2f2", "#ffb48a", "#b5c8ff", "#a8a8ad"];

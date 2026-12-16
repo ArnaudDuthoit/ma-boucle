@@ -1,0 +1,8 @@
+.git
+.claude
+brouter
+__pycache__
+*.bat
+installer.py
+lieux.py
+*.md

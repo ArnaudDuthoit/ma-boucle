@@ -1,7 +1,7 @@
 """Extrait d'un fichier OpenStreetMap régional (.osm.pbf) les lieux utiles à Ma Boucle.
 
-Usage : python lieux.py brouter/osm/nord-pas-de-calais-latest.osm.pbf
-Produit brouter/lieux.json : lampadaires, toilettes, points d'eau, aires de pique-nique, abris et parkings.
+Usage : python lieux.py brouter/osm/nord-pas-de-calais-latest.osm.pbf [sortie.json]
+Produit brouter/lieux.json (ou le fichier indiqué) : lampadaires, toilettes, points d'eau, aires de pique-nique, abris et parkings.
 Remplace Overpass (serveurs publics souvent saturés) : serveur.py sert ce fichier à la page.
 """
 import json
@@ -76,12 +76,13 @@ def main():
     t = time.time()
     c = Collector()
     c.apply_file(sys.argv[1], locations=True, idx="flex_mem")
-    OUT.write_text(json.dumps({"source": pathlib.Path(sys.argv[1]).name, "date": time.strftime("%Y-%m-%d"),
+    out = pathlib.Path(sys.argv[2]) if len(sys.argv) > 2 else OUT
+    out.write_text(json.dumps({"source": pathlib.Path(sys.argv[1]).name, "date": time.strftime("%Y-%m-%d"),
                                "lamps": c.lamps, "pois": c.pois}, separators=(",", ":")), encoding="utf-8")
     kinds = {}
     for p in c.pois:
         kinds[p["k"]] = kinds.get(p["k"], 0) + 1
-    print(f"{len(c.lamps)} lampadaires, {kinds} -> {OUT} ({OUT.stat().st_size / 1e6:.1f} Mo, {time.time() - t:.0f} s)")
+    print(f"{len(c.lamps)} lampadaires, {kinds} -> {out} ({out.stat().st_size / 1e6:.1f} Mo, {time.time() - t:.0f} s)")
 
 
 if __name__ == "__main__":

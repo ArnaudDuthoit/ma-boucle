@@ -1,0 +1,22 @@
+# Bloc à ajouter au docker-compose.yml du VPS (sous `services:`), à côté de Traefik.
+# Les valeurs entre <…> sont à reprendre de la configuration Traefik existante : voir DEPLOIEMENT.md.
+services:
+  ma-boucle:
+    build: /root/ma-boucle/code          # clone du dépôt ArnaudDuthoit/ma-boucle
+    container_name: ma-boucle
+    restart: unless-stopped
+    mem_limit: 700m                       # BRouter limité à 384 Mo de tas (BROUTER_MEM)
+    volumes:
+      - /root/ma-boucle/segments4:/data/segments4:ro
+      - /root/ma-boucle/lieux.json:/data/lieux.json:ro
+    networks:
+      - <réseau de Traefik>
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.ma-boucle.rule=Host(`boucle.arnaudduthoit.fr`)
+      - traefik.http.routers.ma-boucle.entrypoints=<entrypoint HTTPS, ex. websecure>
+      - traefik.http.routers.ma-boucle.tls.certresolver=<résolveur de certificats existant>
+      - traefik.http.routers.ma-boucle.middlewares=ma-boucle-auth
+      # Mot de passe : empreinte htpasswd dans le fichier .env du VPS (MA_BOUCLE_AUTH), jamais dans le dépôt
+      - traefik.http.middlewares.ma-boucle-auth.basicauth.users=${MA_BOUCLE_AUTH}
+      - traefik.http.services.ma-boucle.loadbalancer.server.port=8642
