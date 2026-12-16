@@ -78,8 +78,8 @@ Depuis la mise en ligne sur boucle.arnaudduthoit.fr, l'outil sert surtout sur t�
   qu'on tire par la poignée ou qu'on ouvre d'un toucher ; la boucle choisie se cale au-dessus du panneau.
 
 Reste à faire :
-- Vérifier sur un vrai téléphone : Chrome sur Android peut refuser le partage d'un fichier .gpx
-  (liste de types restreinte) ; dans ce cas il retombe sur le téléchargement.
+- Testé sur téléphone : l'installation fonctionne malgré le mot de passe du site. Le navigateur refuse le partage
+  d'un fichier .gpx, le bouton le télécharge donc ; l'import manuel dans Garmin Connect ou Strava suffit.
 - Le site est protégé par mot de passe : le destinataire d'un lien doit le connaître.
 
 ## 5. Mémoire des boucles — à faire
