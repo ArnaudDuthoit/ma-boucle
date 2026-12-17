@@ -157,8 +157,10 @@
   /* Téléphone : carte plein écran, réglages et résultats dans un panneau qui glisse depuis le bas */
   @media (max-width: 760px) {
     body { display: block; overflow: hidden; }
-    /* La carte s'arrête au bord du panneau : son centre (le départ) reste visible quelle que soit sa hauteur */
-    #map { position: fixed; top: 0; left: 0; right: 0; bottom: var(--sheet-px, 50dvh); height: auto; }
+    /* Carte plein écran derrière le panneau : son contenu glisse avec lui (le départ reste au centre de la partie visible) */
+    #map { position: fixed; inset: 0; height: auto; }
+    .leaflet-bottom { bottom: var(--sheet-px, 0); transition: bottom .25s cubic-bezier(.2, .8, .2, 1); }
+    html.sheet-drag .leaflet-bottom { transition: none; }
     #panel { position: fixed; left: 0; right: 0; bottom: 0; z-index: 1100; width: 100%;
              height: var(--sheet, 50dvh); max-height: calc(100dvh - 48px); border-right: 0; border-top: 1px solid var(--rule);
              transition: height .25s cubic-bezier(.2, .8, .2, 1); overscroll-behavior: contain;
@@ -451,7 +453,7 @@ function pickSugg(i) {
   const it = suggItems[i]; if (!it) return;
   renderSugg([]);
   setStart(it.lat, it.lon, it.label);
-  map.setView([it.lat, it.lon], 15);
+  centerOn([it.lat, it.lon], 15);
 }
 async function reverseGeocode(lat, lon) {
   $("#q").value = `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
@@ -468,7 +470,7 @@ $("#locate").addEventListener("click", () => {
   if (!navigator.geolocation) return status("Géolocalisation indisponible.", true);
   status("Localisation…");
   navigator.geolocation.getCurrentPosition(
-    (p) => { setStart(p.coords.latitude, p.coords.longitude); map.setView(start, 15); status(""); },
+    (p) => { setStart(p.coords.latitude, p.coords.longitude); centerOn(start, 15); status(""); },
     () => status("Position refusée ou introuvable.", true),
     { enableHighAccuracy: true, timeout: 10000 });
 });
@@ -1146,7 +1148,7 @@ function select(i) {
   map.invalidateSize();
   if (phone()) {   // la boucle s'affiche au-dessus du panneau
     if (sheetState === "mini") setSheet("mid");
-    map.fitBounds(routeLayers[i].getBounds().extend(start), { padding: [24, 24] });
+    map.fitBounds(routeLayers[i].getBounds().extend(start), { paddingTopLeft: [24, 24], paddingBottomRight: [24, shiftH + 24] });
   } else map.fitBounds(routeLayers[i].getBounds().extend(start), { padding: [30, 30] });
   drawKm(routes[i], colorOf(i));
   drawRisk(routes[i]);
@@ -1626,25 +1628,31 @@ function sheetHeights() {
   return { mini: $("#grip").offsetHeight + panel.querySelector("header").offsetHeight + 1,
     mid: Math.round(H * 0.5), full: H - 48 };
 }
+// La carte reste en plein écran derrière le panneau (jamais de vide quand il bouge) : son contenu glisse
+// de la moitié du déplacement du panneau, pour que le point central de la partie visible y reste.
+let shiftH = 0;   // hauteur du panneau dont le centrage de la carte tient compte
 function setSheet(state, px) {
   if (!phone()) return;
   if (state) sheetState = state;
   const h = px ?? sheetHeights()[sheetState];
   panel.style.setProperty("--sheet", `${h}px`);
-  if (px != null) return;   // pendant qu'on le tire : la carte s'ajuste au lâcher
-  if (sheetState === "mini") panel.scrollTop = 0;
-  // La carte prend la place laissée par le panneau, en gardant le même point au centre
-  const c = map.getCenter(), z = map.getZoom();
   document.documentElement.style.setProperty("--sheet-px", `${h}px`);
-  map.invalidateSize({ pan: false });
-  map.setView(c, z, { animate: false });
+  const d = (h - shiftH) / 2;
+  shiftH = h;
+  if (d) map.panBy([0, d], px != null ? { animate: false } : { animate: true, duration: 0.25, easeLinearity: 0.5 });
+  if (px == null && sheetState === "mini") panel.scrollTop = 0;
+}
+/** Centre la carte sur un point dans la partie visible (au-dessus du panneau sur téléphone). */
+function centerOn(latlng, zoom) {
+  map.setView(latlng, zoom, { animate: false });
+  if (phone() && shiftH) map.panBy([0, shiftH / 2], { animate: false });
 }
 let drag = null;
 for (const el of [$("#grip"), panel.querySelector("header")]) {
   el.addEventListener("pointerdown", (e) => {
     if (!phone()) return;
     drag = { y: e.clientY, h: panel.getBoundingClientRect().height, moved: false };
-    el.setPointerCapture(e.pointerId); panel.classList.add("drag");
+    el.setPointerCapture(e.pointerId); panel.classList.add("drag"); document.documentElement.classList.add("sheet-drag");
   });
   el.addEventListener("pointermove", (e) => {
     if (!drag) return;
@@ -1655,7 +1663,7 @@ for (const el of [$("#grip"), panel.querySelector("header")]) {
   });
   const end = () => {
     if (!drag) return;
-    panel.classList.remove("drag");
+    panel.classList.remove("drag"); document.documentElement.classList.remove("sheet-drag");
     const hs = sheetHeights(), h = panel.getBoundingClientRect().height;
     if (!drag.moved) setSheet(sheetState === "mini" ? "mid" : sheetState === "mid" ? "full" : "mini");
     else setSheet(Object.keys(hs).reduce((a, b) => Math.abs(hs[a] - h) < Math.abs(hs[b] - h) ? a : b));
@@ -1669,7 +1677,11 @@ $("#sugg").addEventListener("click", () => setSheet("mid"));
 map.on("click", () => { if (sheetState === "full") setSheet("mid"); });
 phoneMq.addEventListener("change", () => {
   if (phone()) setSheet();
-  else { document.documentElement.style.removeProperty("--sheet-px"); map.invalidateSize(); }
+  else {   // retour à la mise en page ordinateur : la carte n'est plus sous le panneau
+    const c = map.containerPointToLatLng([map.getSize().x / 2, (map.getSize().y - shiftH) / 2]);
+    document.documentElement.style.removeProperty("--sheet-px"); shiftH = 0;
+    map.invalidateSize(); map.setView(c, map.getZoom(), { animate: false });
+  }
 });
 addEventListener("resize", () => { if (phone() && !drag) setSheet(); });
 setSheet("mid");
@@ -1703,7 +1715,7 @@ if (f) {
 }
 showDist();
 const s = store.get("start");
-if (!openShared() && s) { setStart(s.lat, s.lon, s.label); map.setView([s.lat, s.lon], 14); }
+if (!openShared() && s) { setStart(s.lat, s.lon, s.label); centerOn([s.lat, s.lon], 14); }
 addEventListener("hashchange", openShared);   // lien ouvert alors que l'appli l'est déjà
 </script>
 </body>
