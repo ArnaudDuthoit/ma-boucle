@@ -96,10 +96,12 @@ Limites :
   et disparaissent si on efface les données du site.
 - Écarté à la demande : l'option « éviter ce que j'ai déjà couru ».
 
-## 6. Entretien côté serveur — à faire
+## 6. Entretien côté serveur — fait (première version)
 
-- Rafraîchir chaque mois sur le VPS `lieux.json` (extrait Geofabrik + `lieux.py`) et les cartes de calcul BRouter
-  (`segments4`), par une tâche planifiée, sans couper le site.
+- `deploiement/maj-donnees.sh`, lancé le 3 de chaque mois à 4 h 40 sur le VPS : nouveau `lieux.json` depuis
+  l'extrait Geofabrik (MD5 vérifié, refusé s'il perd plus de 20 % des lampadaires ou des lieux), relu sans coupure ;
+  cartes BRouter retéléchargées seulement si brouter.de en a de plus récentes.
+- Limite : une mise à jour des cartes redémarre le site une vingtaine de secondes, la nuit.
 
 ## Plus tard
 

@@ -99,9 +99,19 @@ Puis ouvrir https://boucle.arnaudduthoit.fr sur le téléphone (mot de passe dem
   Installation (déjà faite sur le VPS) :
   ```bash
   install -m 700 /root/ma-boucle/code/deploiement/maj-auto.sh /root/ma-boucle/maj-auto.sh
+  install -m 700 /root/ma-boucle/code/deploiement/maj-donnees.sh /root/ma-boucle/maj-donnees.sh
   install -m 644 /root/ma-boucle/code/deploiement/cron-ma-boucle /etc/cron.d/ma-boucle
   ```
   Pour l'arrêter : supprimer `/etc/cron.d/ma-boucle`. Ne pas modifier les fichiers de `/root/ma-boucle/code` sur
   le VPS : la mise à jour (`git merge --ff-only`) s'arrêterait (erreur notée dans le journal).
 - **Code, à la main** (sans attendre) : `cd /root/ma-boucle/code && git pull && cd /root && docker compose up -d --build ma-boucle`
-- **Lieux OSM** (une fois par mois) : refaire l'étape 3 (le conteneur relit `lieux.json` tout seul).
+- **Données, automatiquement** : le 3 de chaque mois à 4 h 40, `maj-donnees.sh` :
+  - refait l'étape 3 dans un dossier temporaire (`/root/ma-boucle/donnees-tmp`, effacé à la fin) et ne remplace
+    `lieux.json` que si le nouveau est lisible et garde au moins 80 % des lampadaires et des lieux. Le fichier est
+    réécrit en place (même inode) car il est monté seul dans le conteneur ; le site le relit sans redémarrer ;
+  - retélécharge les cartes `segments4/*.rd5` seulement si brouter.de en a de plus récentes, puis redémarre
+    `ma-boucle` (une vingtaine de secondes de coupure, la nuit).
+  Lancement à la main : `/root/ma-boucle/maj-donnees.sh` (environ 3 min, ~450 Mo téléchargés si tout a changé).
+  Journal : lignes `[données]` de `/root/ma-boucle/maj.log`.
+  Les scripts sont copiés hors du dépôt : après une modification de `maj-auto.sh`, `maj-donnees.sh` ou
+  `cron-ma-boucle`, refaire les trois `install` ci-dessus.

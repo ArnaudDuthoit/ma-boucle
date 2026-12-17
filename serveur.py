@@ -37,7 +37,11 @@ def lieux():
     except OSError:
         return None
     if _lieux["mtime"] != m:
-        _lieux.update(mtime=m, data=json.loads(LIEUX.read_text(encoding="utf-8")))
+        try:
+            data = json.loads(LIEUX.read_text(encoding="utf-8"))
+        except (OSError, ValueError):   # fichier en cours de réécriture (mise à jour mensuelle) : on garde l'ancien
+            return _lieux["data"]
+        _lieux.update(mtime=m, data=data)
     return _lieux["data"]
 
 
