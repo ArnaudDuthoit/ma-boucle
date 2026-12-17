@@ -18,7 +18,7 @@
   :root {
     --bg: #ffffff; --panel: #ffffff; --tint: #f7f7f8; --ink: #111111; --muted: #6b6b70;
     --line: #d9d9de; --rule: #111111; --accent: #ff4f00; --accent-ink: #ffffff;
-    --font: "Helvetica Neue", Helvetica, Arial, sans-serif; --danger: #c8102e;
+    --font: "Helvetica Neue", Helvetica, Arial, sans-serif; --danger: #c8102e; --ok: #178a3e;
   }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
@@ -89,10 +89,9 @@
   .card .t small { font-size: 14px; letter-spacing: 0; margin-left: 3px; font-weight: 700; }
   .card { position: relative; }
   /* Adéquation à la demande : note sur 100 en haut à droite de la fiche */
-  .card .fit { position: absolute; top: 14px; right: 12px; display: flex; align-items: baseline; gap: 6px; line-height: 1; }
-  .card .fit b { font-size: 22px; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
-  .card .fit small { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; }
-  .card .fit.good { color: var(--ink); }
+  .card .fit { position: absolute; top: 14px; right: 12px; line-height: 1; font-weight: 700; font-size: 22px;
+               letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+  .card .fit.good { color: var(--ok); }
   .card .fit.fair { color: var(--accent); }
   .card .fit.poor { color: var(--danger); }
   .card .gap { color: var(--ink); }
@@ -1298,7 +1297,9 @@ function fitOf(r) {
   const crit = (max, sc, note) => parts.push({ max, sc: clamp(sc), note });
   // Distance : parfaite jusqu'à la tolérance (2 % en backyard, 4 % sinon), nulle à 6 % / 25 %
   const err = Math.abs(r.len - w.dist) / w.dist, [ok, bad] = w.backyard ? [BACKYARD.maxErr, BACKYARD.fallbackErr] : [0.04, 0.25];
-  crit(w.backyard ? 50 : 40, 1 - (err - ok) / (bad - ok), `distance ${km(r.len)} km pour ${km(w.dist)} km visés`);
+  // Backyard : hors des 2 % (« Hors tolérance »), au moins 20 points de moins, jamais une note verte
+  const sDist = 1 - (err - ok) / (bad - ok);
+  crit(w.backyard ? 50 : 40, w.backyard && err > ok ? Math.min(sDist, 0.6) : sDist, `distance ${km(r.len)} km pour ${km(w.dist)} km visés`);
   if (w.dplus != null) {
     const gap = r.asc - w.dplus, rel = Math.abs(gap) / Math.max(w.dplus, 60);
     crit(35, 1 - Math.max(0, rel - 0.1) / 0.7, `D+ ${Math.round(r.asc)} m pour ${w.dplus} m visés (${gap < 0 ? "plus plat" : "plus vallonné"})`);
@@ -1337,8 +1338,8 @@ function renderCards() {
       (r.len - r.litSure - r.litProb > 50 ? ` · ${fmtM(r.len - r.litSure - r.litProb)} probablement noirs` : "") +
       (r.lamps?.length ? ` · ${r.lamps.length} lampadaires cartographiés le long du tracé` : "") : "";
     const fit = fitOf(r);
-    const fitTxt = fit ? `<span class="fit ${fit.pct >= 85 ? "good" : fit.pct >= 65 ? "fair" : "poor"}" title="Adéquation à ta demande">` +
-      `<small>${fit.pct >= 85 ? "Conforme" : fit.pct >= 65 ? "Proche" : "Écarts"}</small><b>${fit.pct}</b></span>` : "";
+    const fitTxt = fit ? `<span class="fit ${fit.pct >= 85 ? "good" : fit.pct >= 65 ? "fair" : "poor"}" ` +
+      `title="Adéquation à ta demande : ${fit.pct} sur 100" aria-label="Adéquation à ta demande : ${fit.pct} sur 100">${fit.pct}</span>` : "";
     const gapTxt = fit?.gaps.length ? `<br><span class="gap">À noter : ${escapeHtml(fit.gaps.join(" · "))}</span>` : "";
     const far = r.tooFar ? `<br><b>Hors tolérance : ${r.len > BACKYARD.dist ? "+" : "−"}${Math.abs(r.len - BACKYARD.dist)} m</b>` : "";
     return `${title}<div class="card ${i === selected ? "on" : ""}" style="--c:${colorOf(i)};--ci:${inkOf(i)}" data-i="${i}">

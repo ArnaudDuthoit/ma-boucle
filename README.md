@@ -8,7 +8,7 @@ Générateur de boucles de course à pied, en local : on choisit un départ, une
 - **Routes sûres** : évite les routes fréquentées ou rapides sans trottoir connu, et signale en rouge les tronçons à risque restants.
 - **Course de nuit** : privilégie les rues de bourg, probablement éclairées, et affiche une estimation de l'éclairage de chaque boucle.
 - **Départs proches** : si le départ choisi ne donne pas de bonne boucle, l'appli en cherche dans un rayon de 2 km.
-- **Note d'adéquation** : chaque boucle proposée a une note sur 100 (Conforme, Proche, Écarts) selon qu'elle colle
+- **Note d'adéquation** : chaque boucle proposée a une note sur 100 (verte dès 85, orange de 65 à 84, rouge en dessous) selon qu'elle colle
   à la demande (distance, D+ visé, terrain, routes à risque, éclairage, doublons), avec les écarts notables en clair.
 - **Mes boucles** : favoris (renommables) et historique des boucles choisies, rouverts sans recalcul.
 - **Sur téléphone** : appli installable sur l'écran d'accueil, carte plein écran avec un panneau qui glisse depuis le bas,
