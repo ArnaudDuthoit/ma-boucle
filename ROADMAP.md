@@ -96,19 +96,19 @@ Limites :
   et disparaissent si on efface les données du site.
 - Écarté à la demande : l'option « éviter ce que j'ai déjà couru ».
 
-## 6. Réglages de génération plus fins — à faire
-
-- Dénivelé voulu : plat, vallonné ou costaud (classement des boucles selon le D+ au kilomètre).
-- Direction imposée (« vers la forêt de Trélon ») : orienter les points de passage vers un lieu ou un cap.
-- Mode nuit activé automatiquement après le coucher du soleil (calcul local de l'heure du coucher).
-
-## 7. Pendant la course — à faire
-
-- Position en direct sur la boucle, distance parcourue et restante, alerte si on sort du tracé.
-- Backyard : compteur de tours et chrono de repos avant le prochain départ de l'heure.
-- Limite : sur téléphone, une page web peut perdre la géolocalisation écran éteint.
-
-## 8. Entretien côté serveur — à faire
+## 6. Entretien côté serveur — à faire
 
 - Rafraîchir chaque mois sur le VPS `lieux.json` (extrait Geofabrik + `lieux.py`) et les cartes de calcul BRouter
   (`segments4`), par une tâche planifiée, sans couper le site.
+
+## Plus tard
+
+- Réglages de génération plus fins : dénivelé voulu (plat, vallonné ou costaud, d'après le D+ au kilomètre)
+  et direction imposée (« vers la forêt de Trélon »).
+
+## Écarté
+
+- Mode nuit activé automatiquement après le coucher du soleil.
+- Suivi pendant la course (position en direct, compteur de tours backyard) : la course se fait avec la montre
+  Garmin, Ma Boucle sert à préparer le parcours.
+- Option « éviter ce que j'ai déjà couru ».
