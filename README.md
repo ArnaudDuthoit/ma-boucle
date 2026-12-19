@@ -2,6 +2,10 @@
 
 Générateur de boucles de course à pied, en local : on choisit un départ, une distance et un terrain, l'appli propose 3 boucles avec profil altimétrique et export GPX.
 
+![Mode Libre : 3 boucles de 10 km notées sur 100, carte et profil altimétrique](docs/capture-libre.jpg)
+
+![Mode Backyard : boucle de 6,71 km avec temps de course et de repos par heure](docs/capture-backyard.jpg)
+
 - **Mode Libre** : de 2 à 42 km, terrain route, mixte ou trail, D+ visé.
 - **Mode Backyard** : boucles de 6,706 km (100 miles / 24 h) à 2 % près, avec le temps de repos par heure selon l'allure.
 - **Départs pratiques** (Backyard) : boucles au départ de parkings, stades ou aires de détente, avec toilettes et points d'eau quand OpenStreetMap les connaît.
