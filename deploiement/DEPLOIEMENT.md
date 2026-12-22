@@ -14,7 +14,7 @@ Toutes les commandes se lancent en root, depuis `/root/ma-boucle` sauf mention c
 ## 0. Prérequis (côté Arnaud)
 - **DNS** : enregistrement A `boucle.arnaudduthoit.fr` → `217.154.124.189` dans l'espace IONOS.
   Vérifier : `getent hosts boucle.arnaudduthoit.fr` doit renvoyer cette IP.
-- **Accès au dépôt privé** `ArnaudDuthoit/ma-boucle` : une clé de déploiement en lecture seule (étape 1).
+- **Accès au dépôt** `ArnaudDuthoit/ma-boucle` : une clé de déploiement en lecture seule (étape 1).
 
 ## 1. Code
 ```bash
@@ -91,6 +91,25 @@ curl -s -o /dev/null -w "%{http_code}\n" https://boucle.arnaudduthoit.fr/       
 docker exec ma-boucle python3 -c "import urllib.request as u; print(u.urlopen('http://127.0.0.1:8642/brouter?lonlats=4.0696,50.0505|4.04,49.99|4.0696,50.0505&profile=course-mixte&alternativeidx=0&format=geojson').status)"   # 200
 ```
 Puis ouvrir https://boucle.arnaudduthoit.fr sur le téléphone (mot de passe demandé, géolocalisation possible).
+
+## Protections contre les abus
+Dans `serveur.py`, donc livrées par la mise à jour automatique :
+- **par visiteur** : 4 calculs à la fois, 1 500 demandes d'avance puis 5 par seconde (une recherche en fait au pire
+  environ 750). Au-delà, la page affiche « BRouter limite les requêtes pour le moment » ;
+- **en tout** : 6 calculs à la fois (BRouter en accepte 8), les suivants attendent leur tour ; 128 connexions au plus ;
+- **demandes filtrées** : les 3 profils de course, 2 à 6 points, 100 km à vol d'oiseau au plus.
+
+À la main, une seule fois, sur un VPS déjà installé : ajouter `cpus: 1.0` sous `mem_limit: 700m` du service
+`ma-boucle` dans `/root/docker-compose.yml` (après l'avoir sauvegardé), puis :
+```bash
+cd /root && docker compose config --quiet && docker compose up -d ma-boucle
+docker inspect -f '{{.HostConfig.NanoCpus}}' ma-boucle      # 1000000000 = un cœur
+```
+Avant d'ouvrir au public, vérifier que l'adresse des visiteurs arrive bien jusqu'à l'appli (sinon ils partagent tous
+le même quota). Faire une recherche depuis un téléphone **en 4G**, puis :
+```bash
+docker logs ma-boucle 2>&1 | grep "adresse interne"      # rien = tout va bien
+```
 
 ## Mettre à jour
 - **Code, automatiquement** : toutes les heures (minute 17), `maj-auto.sh` regarde s'il y a un nouveau commit sur
