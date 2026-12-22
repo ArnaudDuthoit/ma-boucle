@@ -144,6 +144,8 @@
   footer { margin-top: auto; padding: 14px 22px 18px; font-size: 11px; color: var(--muted); border-top: 1px solid var(--line); }
   footer .sign { display: block; color: var(--ink); font-weight: 700; margin-bottom: 4px; }
   footer a { color: inherit; }
+  footer .links { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-bottom: 6px; font-size: 13px; }
+  footer .links a { color: var(--ink); padding: 4px 0; text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: 3px; }
   .km { background: #fff; color: var(--ink); border: 2px solid var(--c); border-radius: 50%;
         font: 700 10px/16px var(--font); text-align: center; width: 20px !important; height: 20px !important; }
   .leaflet-container { font-family: var(--font); }
@@ -259,7 +261,9 @@
     <svg id="profile"></svg>
   </section>
 
-  <footer><span class="sign" id="sign">© Arnaud Duthoit</span>Routage <a href="https://brouter.de" target="_blank">BRouter</a> · Altitude SRTM ·
+  <footer><span class="sign" id="sign">© Arnaud Duthoit</span>
+    <span class="links"><a href="https://github.com/ArnaudDuthoit/ma-boucle" target="_blank" rel="noopener">Code source sur GitHub</a></span>
+    Routage <a href="https://brouter.de" target="_blank">BRouter</a> · Altitude SRTM ·
     Carte © IGN · Données © OpenStreetMap contributors</footer>
 </aside>
 <main id="map"></main>
