@@ -1,7 +1,7 @@
 # Déployer Ma Boucle sur le VPS (boucle.arnaudduthoit.fr)
 
 Cible : VPS IONOS Ubuntu 24.04, sites existants derrière **Traefik** (Docker, `/root/docker-compose.yml`).
-Ma Boucle y ajoute **un seul conteneur**, `ma-boucle`, protégé par mot de passe. Rien d'autre n'est modifié.
+Ma Boucle y ajoute **un seul conteneur**, `ma-boucle`, en accès libre avec des limites par visiteur. Rien d'autre n'est modifié.
 
 Place nécessaire : ~1 Go de disque (image ~450 Mo, cartes ~200 Mo, `lieux.json` 2 Mo, extrait OSM temporaire
 ~235 Mo) ; ~1,5 Go de RAM libre (le conteneur est limité à 700 Mo, BRouter à 384 Mo, ~60 Mo en usage courant).
@@ -55,7 +55,8 @@ docker rmi python:3.12-slim      # facultatif : libère ~120 Mo
 ```
 Résultat attendu (décembre 2026) : ~30 000 lampadaires, ~17 000 lieux, `lieux.json` ~2 Mo, ~1 min 30.
 
-## 4. Mot de passe (Arnaud le tape lui-même)
+## 4. Mot de passe (facultatif, Arnaud le tape lui-même)
+Le site est en accès libre : passer à l'étape 5, sauf pour refermer l'accès.
 ```bash
 docker run --rm -it httpd:2.4-alpine htpasswd -nB arnaud
 ```
@@ -65,6 +66,7 @@ par exemple avec `nano /root/.env`), **entre apostrophes** pour que les `$` rest
 ```
 MA_BOUCLE_AUTH='arnaud:$2y$05$…'
 ```
+Puis décommenter les deux labels `ma-boucle-auth` du bloc `ma-boucle` et relancer `docker compose up -d ma-boucle`.
 Ensuite : `docker rmi httpd:2.4-alpine` (facultatif, ~70 Mo).
 
 ## 5. Brancher sur Traefik
@@ -87,10 +89,10 @@ cd /root && docker compose up -d --build ma-boucle
 ## 6. Vérifier
 ```bash
 docker ps --format '{{.Names}}\t{{.Status}}'            # ma-boucle « healthy », les autres sites inchangés
-curl -s -o /dev/null -w "%{http_code}\n" https://boucle.arnaudduthoit.fr/          # 401 sans mot de passe
+curl -s -o /dev/null -w "%{http_code}\n" https://boucle.arnaudduthoit.fr/          # 200 (401 si le mot de passe est activé)
 docker exec ma-boucle python3 -c "import urllib.request as u; print(u.urlopen('http://127.0.0.1:8642/brouter?lonlats=4.0696,50.0505|4.04,49.99|4.0696,50.0505&profile=course-mixte&alternativeidx=0&format=geojson').status)"   # 200
 ```
-Puis ouvrir https://boucle.arnaudduthoit.fr sur le téléphone (mot de passe demandé, géolocalisation possible).
+Puis ouvrir https://boucle.arnaudduthoit.fr sur le téléphone (géolocalisation possible).
 
 ## Protections contre les abus
 Dans `serveur.py`, donc livrées par la mise à jour automatique :
