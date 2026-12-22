@@ -1,10 +1,21 @@
 # Ma Boucle
 
-Générateur de boucles de course à pied, en local : on choisit un départ, une distance et un terrain, l'appli propose 3 boucles avec profil altimétrique et export GPX.
+Générateur de boucles de course à pied : on choisit un départ, une distance et un terrain, l'appli propose 3 boucles
+notées sur 100, avec profil altimétrique et export GPX pour la montre.
 
-![Mode Libre : 3 boucles de 10 km notées sur 100, carte et profil altimétrique](docs/capture-libre.jpg)
+**[Essayer l'outil en ligne : boucle.arnaudduthoit.fr](https://boucle.arnaudduthoit.fr)**, sans compte ni installation.
+À la première visite, le lien « Essayer avec un exemple » lance une recherche de 10 km à Lille.
+Zone couverte : de Lyon à Lille, Paris compris (0 à 5° Est, 45 à 55° Nord).
 
-![Mode Backyard : boucle de 6,71 km avec temps de course et de repos par heure](docs/capture-backyard.jpg)
+![Trois boucles de 10 km au départ de la citadelle de Lille, notées sur 100, avec la carte](docs/exemple-lille.jpg)
+
+| Course de nuit | Sur téléphone |
+|---|---|
+| <img src="docs/nuit.jpg" width="620" alt="Boucle de nuit dans Lille : fond sombre et halos jaunes le long des rues éclairées"> | <img src="docs/telephone.jpg" width="180" alt="L'appli sur téléphone : carte en haut, trois boucles notées dans un panneau glissant"> |
+
+![Mode Backyard : boucles de 6,7 km au départ de lieux pratiques, avec temps de course et de repos par heure](docs/backyard.jpg)
+
+## Ce que fait l'appli
 
 - **Mode Libre** : de 2 à 42 km, terrain route, mixte ou trail, D+ visé.
 - **Mode Backyard** : boucles de 6,706 km (100 miles / 24 h) à 2 % près, avec le temps de repos par heure selon l'allure.
@@ -17,6 +28,48 @@ Générateur de boucles de course à pied, en local : on choisit un départ, une
 - **Mes boucles** : favoris (renommables) et historique des boucles choisies, rouverts sans recalcul.
 - **Sur téléphone** : appli installable sur l'écran d'accueil, carte plein écran avec un panneau qui glisse depuis le bas,
   GPX envoyé par le partage du téléphone (Garmin Connect, Strava…) et lien qui rouvre une boucle telle quelle.
+
+## Comment une boucle est trouvée
+
+Un moteur d'itinéraire sait aller d'un point A à un point B, pas inventer une boucle d'une longueur donnée. L'appli procède donc par essais :
+
+1. Elle place des points de passage en cercle ou en triangle autour du départ, dans plusieurs directions.
+2. Elle demande l'itinéraire réel à [BRouter](https://github.com/abrensch/brouter), avec des profils adaptés à la course à pied.
+3. Elle retire les culs-de-sac et les demi-tours, puis mesure la boucle obtenue.
+4. Trop longue ou trop courte ? Elle corrige la taille de la figure et recommence, jusqu'à la bonne distance.
+5. Elle garde les 3 meilleures boucles, en écartant celles qui se ressemblent trop.
+
+## Choix techniques
+
+- **Peu de dépendances.** La page est un seul fichier HTML/CSS/JavaScript, sans framework ni étape de compilation ; seule Leaflet est chargée,
+  pour la carte. Le serveur n'utilise que la bibliothèque standard de Python.
+- **La recherche tourne dans le navigateur.** Le serveur ne calcule que les itinéraires. Il relaie BRouter, qui n'est jamais exposé directement.
+- **Des règles fondées sur des mesures.** Avant d'écrire la règle « route à risque », 272 km de boucles ont été analysés : les trottoirs ne sont
+  renseignés que sur moins de 10 % des routes, le trafic estimé sur presque toutes les départementales. La règle s'appuie donc sur le trafic,
+  la vitesse et le type de route. Même démarche pour l'éclairage de nuit (détails dans la [feuille de route](ROADMAP.md)).
+- **Des estimations annoncées comme telles.** L'éclairage est affiché « estimé », et « confirmé » seulement si OpenStreetMap l'indique ou qu'un lampadaire y est cartographié.
+- **Pas de compte.** Favoris et historique restent dans le navigateur. Un lien partagé contient le tracé lui-même,
+  compressé en 700 caractères environ après le `#` de l'adresse : il n'est jamais envoyé au serveur.
+- **Ouvert au public sans se laisser déborder.** Le serveur n'accepte que les demandes que la page sait faire, limite les calculs simultanés
+  et le nombre de demandes par visiteur, et ne sert que les fichiers publics. Ces protections ont leurs tests.
+- **Mise en ligne automatique.** L'appli tourne dans un conteneur Docker derrière Traefik. Une version fusionnée sur `main` est
+  reconstruite sur le serveur, et les données cartographiques sont renouvelées chaque mois.
+  Marche à suivre : [deploiement/DEPLOIEMENT.md](deploiement/DEPLOIEMENT.md).
+
+## Organisation du code
+
+| Fichier | Rôle |
+|---|---|
+| `index.html` | Toute l'appli (carte Leaflet, génération des boucles, profil, GPX) |
+| `serveur.py` | Sert la page, lance BRouter (127.0.0.1:17777) et le relaie sur `/brouter` ; lieux OSM sur `/lieux` |
+| `manifest.webmanifest`, `sw.js`, `icons/` | Appli installable (PWA) : nom, icônes, copie de la page pour l'ouvrir hors réseau |
+| `profils/` | Profils de routage adaptés à la course (route, mixte, trail) |
+| `installer.py` | Télécharge Java, BRouter et les cartes ; `--lieux` : extrait OSM et lieux utiles |
+| `lieux.py` | Tire d'un extrait OSM les lampadaires, toilettes, points d'eau… (`brouter/lieux.json`, servi sur `/lieux`) |
+| `tests/` | Tests des protections du serveur : `python -m unittest discover tests` |
+| `deploiement/` | Mise en ligne sur un VPS, mise à jour automatique du code et des données |
+
+Prochaines améliorations : voir [ROADMAP.md](ROADMAP.md).
 
 ## Installation (Windows)
 
@@ -34,27 +87,7 @@ Prérequis : Python 3.
 3. Double-clic sur `lancer.bat` : l'appli s'ouvre sur http://localhost:8642/.
    Fermer la fenêtre noire arrête tout.
 
-## En ligne (VPS)
-
-**Essayer l'outil : [boucle.arnaudduthoit.fr](https://boucle.arnaudduthoit.fr)** (carte de calcul : 0 à 5° Est, 45 à 55° Nord, de Lyon à Lille).
-
-L'appli tourne dans un conteneur Docker derrière Traefik (`Dockerfile`), en accès libre avec des limites par visiteur.
-Marche à suivre : [deploiement/DEPLOIEMENT.md](deploiement/DEPLOIEMENT.md).
-
-## Fonctionnement
-
-| Fichier | Rôle |
-|---|---|
-| `index.html` | Toute l'appli (carte Leaflet, génération des boucles, profil, GPX) |
-| `serveur.py` | Sert la page, lance BRouter (127.0.0.1:17777) et le relaie sur `/brouter` ; lieux OSM sur `/lieux` |
-| `manifest.webmanifest`, `sw.js`, `icons/` | Appli installable (PWA) : nom, icônes, copie de la page pour l'ouvrir hors réseau |
-| `profils/` | Profils de routage adaptés à la course (route, mixte, trail) |
-| `installer.py` | Télécharge Java, BRouter et les cartes ; `--lieux` : extrait OSM et lieux utiles |
-| `lieux.py` | Tire d'un extrait OSM les lampadaires, toilettes, points d'eau… (`brouter/lieux.json`, servi sur `/lieux`) |
-
-Pour chaque génération, l'appli place des points de passage en cercle ou en triangle dans plusieurs directions, demande l'itinéraire à BRouter, retire les culs-de-sac, recalibre la taille jusqu'à la bonne distance, puis garde les 3 meilleures boucles différentes.
-
-Prochaines améliorations : voir [ROADMAP.md](ROADMAP.md).
+## Données et services
 
 Services externes utilisés par la page : fonds de carte IGN et OpenStreetMap, recherche d'adresse IGN (Géoplateforme) complétée par Photon (OpenStreetMap) pour les lieux nommés, BD TOPO IGN et Overpass (OpenStreetMap) pour les départs pratiques.
 
