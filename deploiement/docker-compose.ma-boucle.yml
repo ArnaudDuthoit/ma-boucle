@@ -21,7 +21,8 @@ services:
       - traefik.http.routers.ma-boucle.entrypoints=<entrypoint HTTPS, ex. websecure>
       - traefik.http.routers.ma-boucle.tls=true
       - traefik.http.routers.ma-boucle.tls.certresolver=<résolveur de certificats existant>
-      - traefik.http.routers.ma-boucle.middlewares=ma-boucle-auth
-      # Mot de passe : empreinte htpasswd dans le fichier .env du VPS (MA_BOUCLE_AUTH), jamais dans le dépôt
-      - traefik.http.middlewares.ma-boucle-auth.basicauth.users=${MA_BOUCLE_AUTH}
+      # Accès libre. Pour remettre un mot de passe, décommenter les deux lignes ma-boucle-auth :
+      # - traefik.http.routers.ma-boucle.middlewares=ma-boucle-auth
+      # empreinte htpasswd dans le fichier .env du VPS (MA_BOUCLE_AUTH), jamais dans le dépôt
+      # - traefik.http.middlewares.ma-boucle-auth.basicauth.users=${MA_BOUCLE_AUTH}
       - traefik.http.services.ma-boucle.loadbalancer.server.port=8642

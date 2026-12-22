@@ -36,7 +36,9 @@ Prérequis : Python 3.
 
 ## En ligne (VPS)
 
-L'appli peut aussi tourner dans un conteneur Docker derrière Traefik (`Dockerfile`), protégée par mot de passe.
+**Essayer l'outil : [boucle.arnaudduthoit.fr](https://boucle.arnaudduthoit.fr)** (carte de calcul : 0 à 5° Est, 45 à 55° Nord, de Lyon à Lille).
+
+L'appli tourne dans un conteneur Docker derrière Traefik (`Dockerfile`), en accès libre avec des limites par visiteur.
 Marche à suivre : [deploiement/DEPLOIEMENT.md](deploiement/DEPLOIEMENT.md).
 
 ## Fonctionnement
