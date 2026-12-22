@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Ma Boucle</title>
-<!-- Appli installable : le site est protégé par mot de passe, le manifeste doit être demandé avec les identifiants -->
+<!-- Appli installable : le manifeste est demandé avec les identifiants, au cas où le site repasse derrière un mot de passe -->
 <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -66,6 +66,9 @@
   .seg button.on { background: var(--ink); color: #fff; font-weight: 700; }
   .seg.two { grid-template-columns: 1fr 1fr; }
   .hint { margin-top: 8px; font-size: 13px; color: var(--muted); }
+  .link { border: 0; background: none; padding: 0; color: var(--ink); font-weight: 700; text-align: left;
+          text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: 3px; }
+  #demo .link { display: block; padding: 6px 0; font-size: 14px; }
   .check { display: flex; gap: 8px; align-items: flex-start; text-transform: none; letter-spacing: 0;
            font-weight: 400; font-size: 13px; color: var(--ink); margin-top: 10px; cursor: pointer; }
   .check input { margin-top: 2px; accent-color: var(--accent); }
@@ -196,6 +199,8 @@
       <button id="locate" title="Utiliser ma position" aria-label="Utiliser ma position"><svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/><path d="M12 1v4M12 19v4M1 12h4M19 12h4"/></svg></button>
       <ul id="sugg"></ul>
     </div>
+    <div id="demo" class="hint" hidden>Zone couverte : de Lyon à Lille, Paris compris.
+      <button class="link" data-demo>Essayer avec un exemple : 10 km à Lille</button></div>
 
     <label>Mode</label>
     <div class="seg two" id="mode">
@@ -332,7 +337,28 @@ function setStart(lat, lon, label) {
   const go = $("#go"); go.disabled = false; go.textContent = "Générer 3 boucles";
   if (label) $("#q").value = label; else reverseGeocode(lat, lon);
   store.set("start", { lat, lon, label: label || null });
+  $("#demo").hidden = true;
 }
+/** Départ hors des cartes de calcul installées : on dit pourquoi, et on propose l'exemple. */
+function outOfZone() {
+  status("Ce départ est hors de la zone couverte, qui va de Lyon à Lille (0 à 5° Est, 45 à 55° Nord). ", true);
+  $("#status").insertAdjacentHTML("beforeend", `<button class="link" data-demo>Voir un exemple à Lille</button>`);
+}
+
+/* ---------------- Exemple prêt à tester ---------------- */
+// Pour découvrir l'outil sans connaître la zone couverte : un départ connu, 10 km, réglages d'origine, calcul lancé.
+const DEMO = { lat: 50.6410, lon: 3.0445, label: "Citadelle de Lille", dist: 10 };
+function runDemo() {
+  setMode("libre"); setSurface("all");
+  distEl.value = DEMO.dist; showDist();
+  $("#dplus").value = ""; $("#safe").checked = true; $("#night").checked = false; applyNight(false);
+  saveForm();
+  setStart(DEMO.lat, DEMO.lon, DEMO.label);
+  centerOn([DEMO.lat, DEMO.lon], 14);
+  generate();
+  $("#status").scrollIntoView({ block: "nearest" });   // sur téléphone, l'avancement est sous le formulaire
+}
+document.addEventListener("click", (e) => { if (e.target.closest("[data-demo]")) runDemo(); });
 
 /* ---------------- Géocodage IGN ---------------- */
 const GEO = "https://data.geopf.fr/geocodage";
@@ -482,10 +508,12 @@ distEl.addEventListener("input", () => { showDist(); saveForm(); });
 let surface = "all";
 $("#surface").addEventListener("click", (e) => {
   const b = e.target.closest("button"); if (!b) return;
-  surface = b.dataset.v;
-  [...$("#surface").children].forEach((x) => x.classList.toggle("on", x === b));
-  saveForm();
+  setSurface(b.dataset.v); saveForm();
 });
+function setSurface(v) {
+  surface = v;
+  [...$("#surface").children].forEach((x) => x.classList.toggle("on", x.dataset.v === v));
+}
 let mode = "libre";
 // Une allure par mode : la backyard se court plus lentement (marche dans les côtes, fatigue)
 const paces = { libre: "6:00", backyard: "7:30" };
@@ -1090,8 +1118,8 @@ async function generate() {
   if (ctl.signal.aborted) return;
   drawSites(found?.sites || []);
 
+  if (!routes.length && limited === "zone") return outOfZone();
   if (!routes.length) return status(limited === "off" ? "BRouter ne répond pas. Ferme l'appli et relance lancer.bat."
-    : limited === "zone" ? "Zone non installée : la carte de calcul couvre 0–5° Est et 45–55° Nord (de Lyon à Lille)."
     : limited
     ? "BRouter limite les requêtes pour le moment. Attends quelques minutes avant de relancer."
     : "Aucune boucle correcte ici ni dans les environs. Relance, ou déplace le départ.", true);
@@ -1710,12 +1738,14 @@ if (f) {
   $("#safe").checked = f.safe !== false;
   $("#night").checked = !!f.night;
   applyNight($("#night").checked);
-  surface = f.surface || "all";
-  [...$("#surface").children].forEach((x) => x.classList.toggle("on", x.dataset.v === surface));
+  setSurface(f.surface || "all");
 }
 showDist();
 const s = store.get("start");
-if (!openShared() && s) { setStart(s.lat, s.lon, s.label); centerOn([s.lat, s.lon], 14); }
+if (!openShared()) {
+  if (s) { setStart(s.lat, s.lon, s.label); centerOn([s.lat, s.lon], 14); }
+  else $("#demo").hidden = false;   // première visite
+}
 addEventListener("hashchange", openShared);   // lien ouvert alors que l'appli l'est déjà
 </script>
 </body>
