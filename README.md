@@ -22,6 +22,7 @@ Zone couverte : de Lyon à Lille, Paris compris (0 à 5° Est, 45 à 55° Nord).
 - **Départs pratiques** (Backyard) : boucles au départ de parkings, stades ou aires de détente, avec toilettes et points d'eau quand OpenStreetMap les connaît.
 - **Routes sûres** : évite les routes fréquentées ou rapides sans trottoir connu, et signale en rouge les tronçons à risque restants.
 - **Course de nuit** : privilégie les rues de bourg, probablement éclairées, et affiche une estimation de l'éclairage de chaque boucle.
+  Cocher la case après une recherche montre l'éclairage des boucles déjà trouvées, sans recalcul.
 - **Départs proches** : si le départ choisi ne donne pas de bonne boucle, l'appli en cherche dans un rayon de 2 km.
 - **Note d'adéquation** : chaque boucle proposée a une note sur 100 (verte dès 85, orange de 65 à 84, rouge en dessous) selon qu'elle colle
   à la demande (distance, D+ visé, terrain, routes à risque, éclairage, doublons), avec les écarts notables en clair.
