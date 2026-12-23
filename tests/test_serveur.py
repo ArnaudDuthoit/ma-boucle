@@ -77,7 +77,7 @@ class Serveur(unittest.TestCase):
         return r.status, r.read()
 
     def test_page_servie(self):
-        for path in ("/", "/index.html", "/sw.js", "/manifest.webmanifest", "/icons/icon-192.png"):
+        for path in ("/", "/index.html", "/sw.js", "/manifest.webmanifest", "/icons/appli-192.png"):
             self.assertEqual(self.ask(path)[0], 200, path)
 
     def test_code_jamais_servi(self):
