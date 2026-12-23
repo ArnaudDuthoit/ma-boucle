@@ -86,7 +86,8 @@
   #demo .link { display: block; padding: 6px 0; font-size: 14px; }
   .check { display: flex; gap: 8px; align-items: flex-start; text-transform: none; letter-spacing: 0;
            font-weight: 400; font-size: 13px; color: var(--ink); margin-top: 10px; cursor: pointer; }
-  .check input { margin-top: 2px; accent-color: var(--accent); }
+  .check input { flex: none; margin-top: 2px; accent-color: var(--accent); }
+  .check .icon { flex: none; }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: end; }
   #status { margin-top: 10px; font-size: 13px; color: var(--muted); min-height: 1.4em; }
   #status.err { color: #c8102e; }
@@ -247,6 +248,7 @@
     </div>
     <div id="byInfo" class="hint" hidden>Une boucle de 6,706 km, à refaire au départ de chaque heure.</div>
     <label class="check" id="siteBox" hidden><input type="checkbox" id="sites" checked>
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h18v18H3z"/><path d="M9.5 17.5v-11h3.3a3.2 3.2 0 0 1 0 6.4H9.5"/></svg>
       Proposer des départs pratiques (parkings, stades, aires de détente)</label>
 
     <div id="distBox">
@@ -265,8 +267,10 @@
     </div>
 
     <label class="check"><input type="checkbox" id="safe" checked>
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l8 3v6c0 5-3.4 8.3-8 10-4.6-1.7-8-5-8-10v-6z"/><path d="M8.3 11.8l2.7 2.7 4.8-5"/></svg>
       Éviter les routes à risque ou dangereuses</label>
     <label class="check"><input type="checkbox" id="night">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg>
       Course de nuit : rester sur des voies éclairées</label>
 
     <div class="grid2">
