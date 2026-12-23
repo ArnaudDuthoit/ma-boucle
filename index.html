@@ -1075,7 +1075,10 @@ async function generate() {
     if (ctl.signal.aborted) return;
     const { own, siteRoutes, shownNear } = choose(true);
     const n = own.length;
-    liveShow([...own, ...siteRoutes, ...shownNear], {
+    // Les boucles à proximité attendent leur étape, et la fin si des lieux pratiques peuvent les remplacer :
+    // une fiche remplie ne se vide pas ensuite
+    const showNear = phase === "end" || (phase === "near" && !wantSites);
+    liveShow([...own, ...siteRoutes, ...(showNear ? shownNear : [])], {
       own: n >= 3 ? "3 boucles trouvées, on garde les meilleures…"
         : n ? `${n} boucle${n > 1 ? "s" : ""} sur 3 trouvée${n > 1 ? "s" : ""}, on continue…`
         : "On explore les rues autour de ton départ…",
