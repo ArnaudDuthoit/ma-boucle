@@ -174,6 +174,13 @@
   .halo.lamp { background: radial-gradient(circle, #fff 0 2px, rgba(255, 228, 130, .95) 3px, rgba(255, 205, 80, .45) 30%,
                rgba(255, 196, 60, 0) 70%); }
   .card .tag { color: var(--ci, #fff); }
+  /* Bouton JOUR/NUIT, sur la carte */
+  .daynight { display: flex; border: 1px solid var(--rule); background: var(--bg); }
+  .daynight button { display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 12px; border: 0;
+                     background: transparent; color: var(--ink); font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+  .daynight button + button { border-left: 1px solid var(--rule); }
+  .daynight button[aria-pressed="true"] { background: var(--ink); color: #fff; }
+  #map.night .daynight { border-color: #fff; }
   /* Téléphone : carte plein écran, réglages et résultats dans un panneau qui glisse depuis le bas */
   @media (max-width: 760px) {
     body { display: block; overflow: hidden; }
@@ -291,9 +298,9 @@ const BROUTER = "/brouter";   // relayé par serveur.py vers BRouter, qui n'éco
 const PROFILES = { road: "course-route", all: "course-mixte", trail: "course-trail" };
 // De nuit, le bleu Klein et le noir disparaissent sur fond sombre : on passe à des tons clairs
 const COLORS_NIGHT = ["#ff4f00", "#6f9bff", "#f2f2f2", "#ffb48a", "#b5c8ff", "#a8a8ad"];
-const nightOn = () => $("#night").checked;   // l'affichage de nuit suit la case, quelle que soit la boucle affichée
-const colorOf = (i) => ((nightOn() ? COLORS_NIGHT : COLORS)[i]);
-const inkOf = (i) => (nightOn() && i % 3 === 2 ? "#111" : "#fff");   // texte de la pastille
+let nightView = false;   // affichage de nuit (bouton JOUR/NUIT de la carte) ; la case « Course de nuit », elle, oriente la recherche
+const colorOf = (i) => ((nightView ? COLORS_NIGHT : COLORS)[i]);
+const inkOf = (i) => (nightView && i % 3 === 2 ? "#111" : "#fff");   // texte de la pastille
 const COLORS = ["#ff4f00", "#002fa7", "#111111", "#ff9a66", "#6f8fe0", "#7a7a80"];   // orange, bleu Klein, noir, puis leurs tons clairs
 const CONCURRENCY = 4;      // requêtes simultanées vers BRouter
 const MAX_ITER = 3;         // passes de calibrage de la distance par direction
@@ -325,12 +332,26 @@ map.createPane("glow").style.zIndex = 350;   // halos : au-dessus du fond, sous 
 const savedLayer = store.get("layer");
 (layers[savedLayer !== "Carte de nuit" && savedLayer] || layers["Plan IGN"]).addTo(map);
 L.control.layers(layers).addTo(map);
+/** Bouton JOUR/NUIT : change l'affichage des boucles à l'écran (fond, couleurs, éclairage), jamais leur tracé. */
+const dayNight = L.DomUtil.create("div", "daynight");
+dayNight.setAttribute("role", "group"); dayNight.setAttribute("aria-label", "Affichage de la carte");
+dayNight.innerHTML = `
+  <button type="button" data-v="day" aria-pressed="true" title="Affichage de jour"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg>Jour</button>
+  <button type="button" data-v="night" aria-pressed="false" title="Affichage de nuit, avec les lumières"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg>Nuit</button>`;
+dayNight.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) applyNight(b.dataset.v === "night"); });
+L.DomEvent.disableClickPropagation(dayNight);   // sinon le clic déplacerait le départ
+const dayNightControl = L.control({ position: "topright" });
+dayNightControl.onAdd = () => dayNight;
+dayNightControl.addTo(map);
 map.on("baselayerchange", (e) => {
   if (e.name !== "Carte de nuit") { store.set("layer", e.name); dayLayer = e.layer; }
-  $("#map").classList.toggle("night", e.layer === nightTiles);
+  nightView = e.layer === nightTiles;
+  $("#map").classList.toggle("night", nightView);
+  for (const b of dayNight.children) b.setAttribute("aria-pressed", (b.dataset.v === "night") === nightView);
+  refreshNight();
 });
 let dayLayer = Object.values(layers).find((l) => map.hasLayer(l));
-/** Case « Course de nuit » : fond sombre ; en la décochant, on retrouve le fond de jour choisi. */
+/** Affichage de nuit : fond sombre ; de retour au jour, on retrouve le fond choisi. */
 function applyNight(on) {
   const current = Object.values(layers).find((l) => map.hasLayer(l));
   if (on && current !== nightTiles) { current?.remove(); nightTiles.addTo(map); map.fire("baselayerchange", { layer: nightTiles, name: "Carte de nuit" }); }
@@ -372,7 +393,7 @@ const DEMO = { lat: 50.6410, lon: 3.0445, label: "Citadelle de Lille", dist: 10 
 function runDemo() {
   setMode("libre"); setSurface("all");
   distEl.value = DEMO.dist; showDist();
-  $("#dplus").value = ""; $("#safe").checked = true; $("#night").checked = false; applyNight(false);
+  $("#dplus").value = ""; $("#safe").checked = true; $("#night").checked = false;
   saveForm();
   setStart(DEMO.lat, DEMO.lon, DEMO.label);
   centerOn([DEMO.lat, DEMO.lon], 14);
@@ -553,7 +574,7 @@ $("#mode").addEventListener("click", (e) => {
 $("#dplus").addEventListener("change", saveForm);
 $("#sites").addEventListener("change", saveForm);
 $("#safe").addEventListener("change", saveForm);
-$("#night").addEventListener("change", () => { saveForm(); applyNight(nightOn()); refreshNight(); });
+$("#night").addEventListener("change", saveForm);
 $("#pace").addEventListener("change", () => {
   paces[mode] = $("#pace").value.trim() || paces[mode];
   saveForm(); if (routes.length) renderCards();
@@ -963,14 +984,15 @@ async function generate() {
   const maxIter = by ? BACKYARD.iter : MAX_ITER;
   const cands = [], learned = [];
   const wantSites = by && $("#sites").checked;
-  const avoidRisk = $("#safe").checked, night = nightOn();
+  const avoidRisk = $("#safe").checked, night = $("#night").checked;
   const sitesP = wantSites ? findSites(origin, ctl.signal).catch(() => null) : null;
-  // Lampadaires du fichier local, chargés à chaque recherche : cocher la case ensuite les affiche sans recalcul.
+  // Lampadaires du fichier local, chargés à chaque recherche : le bouton JOUR/NUIT les affiche ensuite sans recalcul.
   // De nuit on les attend avant le calcul, pour qu'ils comptent dans le classement ; de jour, ils arrivent pendant.
   const lampsP = localPlaces(origin, 8000, "lamp", ctl.signal).then((j) => j && lampIndex(j.lamps)).catch(() => null);
   let used = 0, limited = false, lastReq = 0, deadline = Date.now() + PHASE_MS;
 
   clearRoutes();
+  applyNight(night);   // la carte s'ouvre sur l'affichage qui va avec la recherche ; le bouton JOUR/NUIT le change ensuite
   $("#go").disabled = true;
   progress(0);
   let lamps = night ? await lampsP : null;
@@ -983,7 +1005,7 @@ async function generate() {
   const riskOk = (r) => safeOk(r) && litOk(r);
   const isGood = (r) => r.err <= maxErr && r.overlap <= GOOD_OVERLAP && riskOk(r);
   const add = (r, site) => {
-    r.site = site; r.err = Math.abs(r.len - D) / D; r.backyard = by;
+    r.site = site; r.err = Math.abs(r.len - D) / D; r.backyard = by; r.night = night;
     r.want = { dist: D, dplus: target, terrain, safe: avoidRisk, night, backyard: by };   // pour le score d'adéquation
     if (lamps?.count) applyLamps(r, lamps);
     r.tooFar = by && r.err > maxErr;
@@ -1165,7 +1187,7 @@ async function generate() {
 }
 /** Pas de fichier local : Overpass après coup, pour l'affichage, et seulement si l'affichage de nuit est demandé. */
 function loadMissingLamps() {
-  if (!nightOn() || !lampsTodo || lampsTodo !== routes) return;
+  if (!nightView || !lampsTodo || lampsTodo !== routes) return;
   const shown = routes;
   lampsTodo = null;
   loadLamps(shown).then((ok) => {
@@ -1173,7 +1195,7 @@ function loadMissingLamps() {
     renderCards(); if (selected >= 0) drawLight(routes[selected]);
   });
 }
-/** Case « Course de nuit » (dé)cochée avec des boucles à l'écran : mêmes boucles, éclairage montré ou caché. */
+/** Passage jour/nuit avec des boucles à l'écran : mêmes boucles, éclairage montré ou caché. */
 function refreshNight() {
   if (selected < 0 || !routes[selected]) return;
   const color = colorOf(selected);
@@ -1263,7 +1285,7 @@ function drawRisk(r) {
  */
 function drawLight(r) {
   lightLayer.clearLayers();
-  if (!nightOn()) return;
+  if (!nightView) return;
   const halo = (pt, cls, size) => L.marker(pt, { pane: "glow", interactive: false, keyboard: false,
     icon: L.divIcon({ className: `halo ${cls}`, iconSize: [size, size] }) }).addTo(lightLayer);
   let acc = 0;
@@ -1383,7 +1405,7 @@ function fitOf(r) {
   if (w.terrain === "road") crit(25, 1 - (r.natPct - 0.1) / 0.4, `${nat} % de chemins nature pour de la route`);
   // Routes à risque et éclairage ont déjà leur ligne sur la fiche : ils comptent dans la note, sans être répétés
   if (w.safe) crit(30, 1 - ((3 * r.riskHigh + r.riskMed) / r.len) / 0.2, null);
-  if (nightOn()) {   // la case peut avoir changé depuis le calcul : la note suit ce qui est affiché
+  if (w.night) {
     const lit = (r.litSure + r.litProb) / r.len;
     crit(35, (lit - 0.4) / 0.5, null);
   }
@@ -1394,8 +1416,8 @@ function fitOf(r) {
 function renderCards() {
   const pace = { libre: paceMin("libre"), backyard: paceMin("backyard") };
   // Boucles cherchées de jour puis affichées de nuit : leur tracé n'a pas favorisé les rues éclairées
-  const dayNote = nightOn() && routes.some((r) => r.want && !r.want.night)
-    ? `<p class="hint">Ces boucles ont été cherchées sans priorité aux rues éclairées. Relance la recherche pour en trouver de mieux éclairées.</p>` : "";
+  const dayNote = nightView && routes.some((r) => r.want && !r.night)
+    ? `<p class="hint">Ces boucles ont été cherchées sans priorité aux rues éclairées. Pour en trouver de mieux éclairées, coche «&nbsp;Course de nuit&nbsp;» et relance la recherche.</p>` : "";
   $("#results").innerHTML = dayNote + routes.map((r, i) => {
     const km = r.len / 1000;
     const min = km * pace[r.backyard ? "backyard" : "libre"] + r.asc / 600 * 60;   // +1 h pour 600 m de D+
@@ -1410,7 +1432,7 @@ function renderCards() {
     const riskTxt = risk ? `<br><span class="risk">Routes à risque : ${fmtM(risk)}${r.riskHigh ? `, dont ${fmtM(r.riskHigh)} dangereuses` : ""}</span>`
       : "<br>Aucune route à risque connue";
     const pct = (m) => Math.round(100 * m / r.len);
-    const litTxt = nightOn() ? `<br>Éclairage estimé : ${pct(r.litSure + r.litProb)} %` +
+    const litTxt = nightView || r.night ? `<br>Éclairage estimé : ${pct(r.litSure + r.litProb)} %` +
       (r.litSure ? ` (dont ${pct(r.litSure)} % confirmé)` : "") +
       (r.len - r.litSure - r.litProb > 50 ? ` · ${fmtM(r.len - r.litSure - r.litProb)} probablement noirs` : "") +
       (r.lamps?.length ? ` · ${r.lamps.length} lampadaires cartographiés le long du tracé` : "") : "";
@@ -1585,7 +1607,7 @@ $("#share").addEventListener("click", async () => {
   remember(r);
   const p = new URLSearchParams({ v: 1, b: encodeRoute(r.coords), a: Math.round(r.asc), l: r.len });   // D+ et distance tels qu'affichés
   if (r.backyard) p.set("by", 1);
-  if (nightOn()) p.set("n", 1);
+  if (nightView) p.set("n", 1);   // le lien s'ouvre avec l'affichage du moment
   const url = `${location.origin}/#${p}`, title = `${nameOf(r, selected)} · Ma Boucle`;
   if (touchDevice && navigator.share) {
     try { await navigator.share({ title, url }); return; } catch (e) { if (e.name === "AbortError") return; }
@@ -1600,10 +1622,10 @@ function showLoop({ b, a, by, n, len }, extra = {}) {
   if (coords.length < 2) { status("Boucle illisible.", true); return false; }
   clearRoutes();
   setStart(coords[0][0], coords[0][1], extra.label || undefined);
-  const r = analyse({ coords, ...measure(coords), backyard: !!by, ...extra });
+  const r = analyse({ coords, ...measure(coords), backyard: !!by, night: !!n, ...extra });
   if (a >= 0) r.asc = a;          // D+ et distance tels qu'affichés à l'origine (le tracé transmis est simplifié)
   if (len > 0) r.len = len;
-  if (n) { $("#night").checked = true; applyNight(true); }
+  if (r.night) applyNight(true);
   routes = [r]; drawRoutes(); select(0);
   return true;
 }
@@ -1624,7 +1646,7 @@ let favs = store.get("favs") || [], hist = store.get("history") || [], mineTab =
 const hashOf = (s) => { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36); };
 function entryOf(r) {
   const b = encodeRoute(r.coords);
-  return { id: hashOf(b), b, a: Math.round(r.asc), by: r.backyard ? 1 : 0, n: nightOn() ? 1 : 0, len: r.len,
+  return { id: hashOf(b), b, a: Math.round(r.asc), by: r.backyard ? 1 : 0, n: r.night ? 1 : 0, len: r.len,
     label: r.label || (r.site ? siteLabel(r.site) : $("#q").value.trim()) || "Boucle", t: Date.now() };
 }
 const idOf = (r) => (r.entryId ??= hashOf(encodeRoute(r.coords)));
@@ -1784,7 +1806,6 @@ if (f) {
   $("#sites").checked = f.sites !== false;
   $("#safe").checked = f.safe !== false;
   $("#night").checked = !!f.night;
-  applyNight(nightOn());
   setSurface(f.surface || "all");
 }
 showDist();
