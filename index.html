@@ -265,13 +265,13 @@
     </div>
 
     <label class="check"><input type="checkbox" id="safe" checked>
-      Éviter les routes à risque (fréquentées ou rapides, sans trottoir connu)</label>
+      Éviter les routes à risque ou dangereuses</label>
     <label class="check"><input type="checkbox" id="night">
-      Course de nuit : rester sur des voies éclairées (bourgs)</label>
+      Course de nuit : rester sur des voies éclairées</label>
 
     <div class="grid2">
       <div><label for="dplus">D+ visé (m)</label><input id="dplus" type="number" min="0" step="10" placeholder="libre"></div>
-      <div><label for="pace" id="paceLabel">Allure (min/km)</label><input id="pace" type="text" value="6:00" title="Allure en minutes par kilomètre, par exemple 7:30"></div>
+      <div><label for="pace" id="paceLabel">Allure (min/km)</label><input id="pace" type="text" inputmode="numeric" maxlength="5" autocomplete="off" placeholder="6:00" value="6:00" title="Allure en minutes par kilomètre : tape 730 pour 7:30"></div>
     </div>
 
     <button id="go" class="primary" disabled>Choisis un départ</button>
@@ -582,21 +582,51 @@ function setMode(m) {
   $("#siteBox").hidden = mode !== "backyard";
 }
 $("#mode").addEventListener("click", (e) => {
-  const b = e.target.closest("button"); if (b) { setMode(b.dataset.v); saveForm(); }
+  const b = e.target.closest("button"); if (b) { commitPace(); setMode(b.dataset.v); saveForm(); }
 });
 $("#dplus").addEventListener("change", saveForm);
 $("#sites").addEventListener("change", saveForm);
 $("#safe").addEventListener("change", saveForm);
 $("#night").addEventListener("change", saveForm);
-$("#pace").addEventListener("change", () => {
-  paces[mode] = $("#pace").value.trim() || paces[mode];
-  saveForm(); if (routes.length) renderCards();
+/** Allure mise au format m:ss (« 6 » → 6:00, « 6:3 » → 6:30) ; null si elle n'est pas entre 2:00 et 19:59. */
+function normPace(t) {
+  const x = String(t ?? "").trim().match(/^(\d{1,2})(?:[:'h,.](\d{0,2}))?$/);
+  const sec = x && (x[2] || "").padEnd(2, "0");
+  return x && +x[1] >= 2 && +x[1] <= 19 && +sec <= 59 ? `${+x[1]}:${sec}` : null;
+}
+/** Chiffres tapés à la suite → m:ss. Une allure qui commence par 1 a deux chiffres de minutes (10 à 19), les autres un seul. */
+function typePace(t, colon) {
+  const d = t.replace(/\D/g, "").replace(/^0+/, ""), n = d[0] === "1" ? 2 : 1;
+  const sec = d.slice(n).replace(/^[6-9]+/, "").slice(0, 2);   // pas de 6:70
+  return d.slice(0, n) + (sec || (colon && d.length >= n) ? ":" + sec : "");
+}
+function setPace(p) {
+  if (p === paces[mode]) return;
+  paces[mode] = p; saveForm(); if (routes.length) renderCards();
+}
+$("#pace").addEventListener("focus", (e) => e.target.select());   // on retape l'allure d'un trait
+$("#pace").addEventListener("input", (e) => {
+  const el = e.target;
+  // Correction au milieu du champ : on ne garde que les caractères permis, le reste se règle en sortant
+  if (el.selectionStart < el.value.length) {
+    const at = el.selectionStart, v = el.value.replace(/[^\d:]/g, "");
+    if (v !== el.value) { el.value = v; el.setSelectionRange(at - 1, at - 1); }
+  } else el.value = typePace(el.value, !e.inputType?.startsWith("delete"));   // en effaçant, le « : » ne revient pas
+  if (/^\d+:\d\d$/.test(el.value) && normPace(el.value)) setPace(el.value);
 });
+/** Fin de saisie : allure complétée, ou la dernière valable si elle est impossible. */
+function commitPace() {
+  const p = normPace($("#pace").value);
+  if (p) setPace(p);
+  $("#pace").value = paces[mode];
+}
+$("#pace").addEventListener("blur", commitPace);
+$("#pace").addEventListener("keydown", (e) => { if (e.key === "Enter") commitPace(); });
 function saveForm() { store.set("form", { mode, sites: $("#sites").checked, safe: $("#safe").checked, night: $("#night").checked, dist: distEl.value, surface, dplus: $("#dplus").value, paces }); }
-/** Allure en minutes par km du mode demandé (6:00 ou 7:30 si la saisie est illisible). */
+/** Allure du mode demandé, en minutes par km. */
 function paceMin(m = mode) {
-  const x = paces[m].match(/^(\d+)(?:[:'h,.](\d{1,2}))?$/);
-  return x ? +x[1] + (x[2] ? +x[2].padEnd(2, "0") / 60 : 0) : m === "backyard" ? 7.5 : 6;
+  const [min, sec] = paces[m].split(":");
+  return +min + sec / 60;
 }
 
 /* ---------------- Géométrie ---------------- */
@@ -986,6 +1016,7 @@ function withoutStem(r) {
 
 async function generate() {
   if (!start) return;
+  commitPace();   // sur iPhone, toucher le bouton ne fait pas sortir du champ
   abortCtl?.abort();
   const ctl = abortCtl = new AbortController();
   const origin = start, by = mode === "backyard", terrain = surface;
@@ -1195,7 +1226,7 @@ async function generate() {
     return `${n === 1 ? "1 lieu pratique trouvé" : `${n} lieux pratiques trouvés`} (à ${list} km), ` +
       `mais aucune boucle correcte depuis ${n === 1 ? "lui" : "eux"} : ${whys.map((w) => WHY[w]).join(" ; ")}.` +
       // L'évitement change aussi les itinéraires calculés (détours) : il peut être la vraie cause
-      (whys.includes("nuit") ? "" : avoidRisk ? " Sans « Éviter les routes à risque », d'autres boucles peuvent devenir possibles." : "");
+      (whys.includes("nuit") ? "" : avoidRisk ? " Sans « Éviter les routes à risque ou dangereuses », d'autres boucles peuvent devenir possibles." : "");
   };
   siteNote = !wantSites ? "" : !found || (!found.sites.length && !found.ign && !found.osm)
     ? "Lieux pratiques indisponibles : l'IGN et OpenStreetMap ne répondent pas."
@@ -1905,7 +1936,8 @@ $("#sign").textContent = `© ${new Date().getFullYear()} Arnaud Duthoit`;
 const f = store.get("form");
 if (f) {
   distEl.value = f.dist || 10; $("#dplus").value = f.dplus || "";
-  Object.assign(paces, f.paces || (f.pace ? { libre: f.pace } : {}));   // ancienne allure unique = mode Libre
+  const saved = f.paces || { libre: f.pace };   // ancienne allure unique = mode Libre
+  for (const m in paces) paces[m] = normPace(saved[m]) || paces[m];   // saisies d'avant le format imposé comprises
   setMode(f.mode);
   $("#sites").checked = f.sites !== false;
   $("#safe").checked = f.safe !== false;
