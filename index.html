@@ -86,13 +86,12 @@
   #demo .link { display: block; padding: 6px 0; font-size: 14px; }
   .check { display: flex; gap: 8px; align-items: flex-start; text-transform: none; letter-spacing: 0;
            font-weight: 400; font-size: 13px; color: var(--ink); margin-top: 10px; cursor: pointer; }
-  .check input { margin-top: 2px; accent-color: var(--accent); }
+  .check input { flex: none; margin-top: 2px; accent-color: var(--accent); }
+  .check .icon { flex: none; }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: end; }
   #status { margin-top: 10px; font-size: 13px; color: var(--muted); min-height: 1.4em; }
   #status.err { color: #c8102e; }
-  .bar { height: 3px; background: var(--line); overflow: hidden; margin-top: 6px; }
-  .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
-  #results { padding-top: 0; }
+  #results { padding-top: 0; scroll-margin-top: 22px; }
   .group { margin: 18px 0 0; padding-top: 8px; border-top: 1px solid var(--rule); font-size: 11px; font-weight: 700;
            text-transform: uppercase; letter-spacing: .08em; }
   .group small { display: block; font-weight: 400; font-size: 12px; color: var(--muted); text-transform: none;
@@ -174,6 +173,22 @@
   .halo.lamp { background: radial-gradient(circle, #fff 0 2px, rgba(255, 228, 130, .95) 3px, rgba(255, 205, 80, .45) 30%,
                rgba(255, 196, 60, 0) 70%); }
   .card .tag { color: var(--ci, #fff); }
+  /* Recherche en cours : fiches à remplir et parcours essayés qui se dessinent sur la carte */
+  .live { margin: 0; padding: 12px 0 10px; font-size: 14px; font-weight: 700; }
+  .card.ghost { cursor: default; min-height: 74px; }
+  .card.empty .tag { background: none; color: var(--muted); border: 1px dashed var(--muted); }
+  .card.empty .t::before { content: ""; display: block; width: 104px; height: 28px; background: var(--line);
+                           animation: wait 1.1s ease-in-out infinite alternate; }
+  @keyframes wait { to { opacity: .35; } }
+  .try, .found { stroke-dasharray: 1; animation: trace .7s ease-out both; }
+  .try { stroke: #6b6b70; animation: trace .7s ease-out both, fade 2.5s .7s ease-out forwards; }
+  #map.night .try { stroke: #d0d0d6; }
+  @keyframes trace { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+  @keyframes fade { to { stroke-opacity: .2; } }
+  @media (prefers-reduced-motion: reduce) {
+    .card.empty .t::before, .try, .found { animation: none; }
+    .try { stroke-opacity: .35; }
+  }
   /* Bouton JOUR/NUIT, sur la carte */
   .daynight { display: flex; border: 1px solid var(--rule); background: var(--bg); }
   .daynight button { display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 12px; border: 0;
@@ -233,6 +248,7 @@
     </div>
     <div id="byInfo" class="hint" hidden>Une boucle de 6,706 km, à refaire au départ de chaque heure.</div>
     <label class="check" id="siteBox" hidden><input type="checkbox" id="sites" checked>
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h18v18H3z"/><path d="M9.5 17.5v-11h3.3a3.2 3.2 0 0 1 0 6.4H9.5"/></svg>
       Proposer des départs pratiques (parkings, stades, aires de détente)</label>
 
     <div id="distBox">
@@ -251,18 +267,19 @@
     </div>
 
     <label class="check"><input type="checkbox" id="safe" checked>
-      Éviter les routes à risque (fréquentées ou rapides, sans trottoir connu)</label>
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l8 3v6c0 5-3.4 8.3-8 10-4.6-1.7-8-5-8-10v-6z"/><path d="M8.3 11.8l2.7 2.7 4.8-5"/></svg>
+      Éviter les routes à risque ou dangereuses</label>
     <label class="check"><input type="checkbox" id="night">
-      Course de nuit : rester sur des voies éclairées (bourgs)</label>
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg>
+      Course de nuit : rester sur des voies éclairées</label>
 
     <div class="grid2">
       <div><label for="dplus">D+ visé (m)</label><input id="dplus" type="number" min="0" step="10" placeholder="libre"></div>
-      <div><label for="pace" id="paceLabel">Allure (min/km)</label><input id="pace" type="text" value="6:00" title="Allure en minutes par kilomètre, par exemple 7:30"></div>
+      <div><label for="pace" id="paceLabel">Allure (min/km)</label><input id="pace" type="text" inputmode="numeric" maxlength="5" autocomplete="off" placeholder="6:00" value="6:00" title="Allure en minutes par kilomètre : tape 730 pour 7:30"></div>
     </div>
 
     <button id="go" class="primary" disabled>Choisis un départ</button>
     <div id="status"></div>
-    <div class="bar" hidden><i></i></div>
   </section>
 
   <section id="mine">
@@ -370,7 +387,7 @@ let lampsTodo = null;   // boucles calculées sans fichier local de lampadaires 
 map.on("click", (e) => setStart(e.latlng.lat, e.latlng.lng));
 
 function setStart(lat, lon, label) {
-  if (abortCtl) { abortCtl.abort(); progress(null); status(""); }
+  if (abortCtl) { abortCtl.abort(); liveEnd(); status(""); }
   start = [lat, lon];
   if (!startMarker) {
     startMarker = L.marker(start, { draggable: true, title: "Départ" }).addTo(map);
@@ -385,6 +402,7 @@ function setStart(lat, lon, label) {
 function outOfZone() {
   status("Ce départ est hors de la zone couverte, qui va de Lyon à Lille (0 à 5° Est, 45 à 55° Nord). ", true);
   $("#status").insertAdjacentHTML("beforeend", `<button class="link" data-demo>Voir un exemple à Lille</button>`);
+  $("#status").scrollIntoView({ block: "nearest" });
 }
 
 /* ---------------- Exemple prêt à tester ---------------- */
@@ -398,7 +416,6 @@ function runDemo() {
   setStart(DEMO.lat, DEMO.lon, DEMO.label);
   centerOn([DEMO.lat, DEMO.lon], 14);
   generate();
-  $("#status").scrollIntoView({ block: "nearest" });   // sur téléphone, l'avancement est sous le formulaire
 }
 document.addEventListener("click", (e) => { if (e.target.closest("[data-demo]")) runDemo(); });
 
@@ -569,21 +586,51 @@ function setMode(m) {
   $("#siteBox").hidden = mode !== "backyard";
 }
 $("#mode").addEventListener("click", (e) => {
-  const b = e.target.closest("button"); if (b) { setMode(b.dataset.v); saveForm(); }
+  const b = e.target.closest("button"); if (b) { commitPace(); setMode(b.dataset.v); saveForm(); }
 });
 $("#dplus").addEventListener("change", saveForm);
 $("#sites").addEventListener("change", saveForm);
 $("#safe").addEventListener("change", saveForm);
 $("#night").addEventListener("change", saveForm);
-$("#pace").addEventListener("change", () => {
-  paces[mode] = $("#pace").value.trim() || paces[mode];
-  saveForm(); if (routes.length) renderCards();
+/** Allure mise au format m:ss (« 6 » → 6:00, « 6:3 » → 6:30) ; null si elle n'est pas entre 2:00 et 19:59. */
+function normPace(t) {
+  const x = String(t ?? "").trim().match(/^(\d{1,2})(?:[:'h,.](\d{0,2}))?$/);
+  const sec = x && (x[2] || "").padEnd(2, "0");
+  return x && +x[1] >= 2 && +x[1] <= 19 && +sec <= 59 ? `${+x[1]}:${sec}` : null;
+}
+/** Chiffres tapés à la suite → m:ss. Une allure qui commence par 1 a deux chiffres de minutes (10 à 19), les autres un seul. */
+function typePace(t, colon) {
+  const d = t.replace(/\D/g, "").replace(/^0+/, ""), n = d[0] === "1" ? 2 : 1;
+  const sec = d.slice(n).replace(/^[6-9]+/, "").slice(0, 2);   // pas de 6:70
+  return d.slice(0, n) + (sec || (colon && d.length >= n) ? ":" + sec : "");
+}
+function setPace(p) {
+  if (p === paces[mode]) return;
+  paces[mode] = p; saveForm(); if (routes.length) renderCards();
+}
+$("#pace").addEventListener("focus", (e) => e.target.select());   // on retape l'allure d'un trait
+$("#pace").addEventListener("input", (e) => {
+  const el = e.target;
+  // Correction au milieu du champ : on ne garde que les caractères permis, le reste se règle en sortant
+  if (el.selectionStart < el.value.length) {
+    const at = el.selectionStart, v = el.value.replace(/[^\d:]/g, "");
+    if (v !== el.value) { el.value = v; el.setSelectionRange(at - 1, at - 1); }
+  } else el.value = typePace(el.value, !e.inputType?.startsWith("delete"));   // en effaçant, le « : » ne revient pas
+  if (/^\d+:\d\d$/.test(el.value) && normPace(el.value)) setPace(el.value);
 });
+/** Fin de saisie : allure complétée, ou la dernière valable si elle est impossible. */
+function commitPace() {
+  const p = normPace($("#pace").value);
+  if (p) setPace(p);
+  $("#pace").value = paces[mode];
+}
+$("#pace").addEventListener("blur", commitPace);
+$("#pace").addEventListener("keydown", (e) => { if (e.key === "Enter") commitPace(); });
 function saveForm() { store.set("form", { mode, sites: $("#sites").checked, safe: $("#safe").checked, night: $("#night").checked, dist: distEl.value, surface, dplus: $("#dplus").value, paces }); }
-/** Allure en minutes par km du mode demandé (6:00 ou 7:30 si la saisie est illisible). */
+/** Allure du mode demandé, en minutes par km. */
 function paceMin(m = mode) {
-  const x = paces[m].match(/^(\d+)(?:[:'h,.](\d{1,2}))?$/);
-  return x ? +x[1] + (x[2] ? +x[2].padEnd(2, "0") / 60 : 0) : m === "backyard" ? 7.5 : 6;
+  const [min, sec] = paces[m].split(":");
+  return +min + sec / 60;
 }
 
 /* ---------------- Géométrie ---------------- */
@@ -973,6 +1020,7 @@ function withoutStem(r) {
 
 async function generate() {
   if (!start) return;
+  commitPace();   // sur iPhone, toucher le bouton ne fait pas sortir du champ
   abortCtl?.abort();
   const ctl = abortCtl = new AbortController();
   const origin = start, by = mode === "backyard", terrain = surface;
@@ -991,10 +1039,11 @@ async function generate() {
   const lampsP = localPlaces(origin, 8000, "lamp", ctl.signal).then((j) => j && lampIndex(j.lamps)).catch(() => null);
   let used = 0, limited = false, lastReq = 0, deadline = Date.now() + PHASE_MS;
 
+  status("");
   clearRoutes();
   applyNight(night);   // la carte s'ouvre sur l'affichage qui va avec la recherche ; le bouton JOUR/NUIT le change ensuite
-  $("#go").disabled = true;
-  progress(0);
+  const reach = 0.27 * D;   // jusqu'où va une boucle de cette longueur (voir waypoints)
+  liveStart(origin, reach);
   let lamps = night ? await lampsP : null;
 
   const isOwn = (r) => !r.site && distFrom(origin, r) <= 150;
@@ -1029,6 +1078,53 @@ async function generate() {
     return out;
   };
 
+  /**
+   * Boucles à proposer : au plus 3 d'ici, puis jusqu'à 3 d'ailleurs si elles sont meilleures.
+   * `partial` : pendant la recherche, seulement celles qui conviennent déjà (pas de boucles de secours).
+   */
+  const choose = (partial) => {
+    const ownList = cands.filter(isOwn);
+    const own = pick(ownList.filter(isGood), 3);
+    // Compléter avec des boucles imparfaites (distance, doublons), jamais avec des boucles trop risquées
+    if (!partial) own.push(...pick(ownList.filter((r) => !isGood(r) && riskOk(r)), 3 - own.length, own));
+    const ref = own.length ? score(own[0]) : Infinity;
+    const elsewhere = cands.filter((r) => !r.site && !isOwn(r) && riskOk(r) && distFrom(origin, r) <= NEARBY.radius);
+    // S'éloigner de 1 km « coûte » 0,1 point ; une bonne boucle passe d'office
+    // devant un départ qui n'en offre aucune.
+    const near = pick(elsewhere.filter((r) => score(r) + distFrom(origin, r) / 10000 < ref ||
+      (isGood(r) && (!own.length || !isGood(own[0])))), 3);
+    // Lieux pratiques : la meilleure boucle de chaque lieu, les mieux équipés d'abord
+    const bySite = new Map();
+    for (const r of cands.filter((r) => atSite(r) && isGood(r)))
+      if (!bySite.has(r.site) || score(r) < score(bySite.get(r.site))) bySite.set(r.site, r);
+    const siteRoutes = [];
+    for (const r of [...bySite.values()].sort((x, y) => (score(x) - x.site.score * 0.15) - (score(y) - y.site.score * 0.15)))
+      if (siteRoutes.length < 3 && [...own, ...siteRoutes].every((c) => jaccard(c.cells, r.cells) < 0.45)) siteRoutes.push(r);
+    const shownNear = siteRoutes.length ? [] : near;
+    return { own, siteRoutes, shownNear };
+  };
+  // Affichage en direct : regroupé, car les réponses arrivent par paquets
+  let phase = "own", place = "", previewTimer = null;
+  const preview = () => {
+    clearTimeout(previewTimer); previewTimer = null;
+    if (ctl.signal.aborted) return;
+    const { own, siteRoutes, shownNear } = choose(true);
+    const n = own.length;
+    // Les boucles à proximité attendent leur étape, et la fin si des lieux pratiques peuvent les remplacer :
+    // une fiche remplie ne se vide pas ensuite
+    const showNear = phase === "end" || (phase === "near" && !wantSites);
+    liveShow([...own, ...siteRoutes, ...(showNear ? shownNear : [])], {
+      own: n >= 3 ? "3 boucles trouvées, on garde les meilleures…"
+        : n ? `${n} boucle${n > 1 ? "s" : ""} sur 3 trouvée${n > 1 ? "s" : ""}, on continue…`
+        : "On explore les rues autour de ton départ…",
+      near: "Peu de bonnes boucles ici, on regarde dans les environs…",
+      sites: "On cherche les parkings et lieux pratiques…",
+      site: `On essaie depuis ${place}…`,
+      end: "Dernières vérifications…",
+    }[phase]);
+  };
+  const goPhase = (name, where = "") => { phase = name; place = where; preview(); };
+
   async function request(pts) {
     used++;
     const at = Math.max(Date.now(), lastReq + REQ_GAP); lastReq = at;
@@ -1038,7 +1134,7 @@ async function generate() {
   }
 
   /** Cherche des boucles depuis `from` dans `n` directions. */
-  async function explore(from, n, iter, budget, enough, label, site = null) {
+  async function explore(from, n, iter, budget, enough, site = null) {
     const stop = used + budget, offset = Math.random() * 360;
     const order = Array.from({ length: n }, (_, k) => {
       const i = n >= 16 ? (k * 5) % n : k;   // ordre dispersé
@@ -1058,13 +1154,13 @@ async function generate() {
           t.brg += 12; continue;
         }
         if (ctl.signal.aborted) return;
-        progress(Math.min(1, used / stop));
-        status(`${label} ${used} essais`);
         const err = Math.abs(r.len - D) / D;
         if (err < 0.15) learned.push(sent);
         add(r, site);
         const loop = withoutStem(r);   // même tracé, départ déplacé au début de la vraie boucle
         if (loop) add(loop, site);
+        liveTry(r);
+        previewTimer ??= setTimeout(preview, 120);
         if (err < tol) break;
         const pt = { s: sent, len: r.len };
         if (r.len > D) over = pt; else under = pt;
@@ -1077,9 +1173,8 @@ async function generate() {
   }
 
   // 1. Depuis le départ choisi
-  status("Recherche depuis ton départ…");
   await explore(origin, 48, maxIter, 200,
-    () => pick(cands.filter((r) => isOwn(r) && isGood(r)), 3).length >= 3, "Recherche depuis ton départ…");
+    () => pick(cands.filter((r) => isOwn(r) && isGood(r)), 3).length >= 3);
 
   // 2. Pas au moins deux bonnes boucles : on essaie des départs alentour
   const ownGood = () => pick(cands.filter((r) => isOwn(r) && isGood(r)), 2).length;
@@ -1087,51 +1182,35 @@ async function generate() {
   if (ownGood() < 2) {
     const base = Math.random() * 360;
     deadline = Date.now() + PHASE_MS;
+    if (!limited && !ctl.signal.aborted) { goPhase("near"); liveFrame(origin, reach + 1500); }
     for (let i = 0; i < NEARBY.starts && nearGood() < 2 && !limited && !ctl.signal.aborted; i++)
       await explore(dest(origin, base + i * 360 / NEARBY.starts, [700, 1100, 1500][i % 3]), 4, 3,
-        NEARBY.budget / NEARBY.starts, () => nearGood() >= 2, "Recherche dans les environs…");
+        NEARBY.budget / NEARBY.starts, () => nearGood() >= 2);
   }
   // 3. Backyard : boucles depuis les lieux pratiques des environs
   let found = null;
   if (sitesP && !limited && !ctl.signal.aborted) {
-    status("Recherche des parkings et lieux pratiques…");
+    goPhase("sites");
     found = await sitesP;
+    if (found?.sites.length && !ctl.signal.aborted) liveFrame(origin, reach + Math.max(...found.sites.map((x) => x.dist)));
     for (const site of found?.sites || []) {
       if (limited || ctl.signal.aborted) break;
       deadline = Date.now() + SITES.ms;
+      goPhase("site", siteLabel(site));
       await explore(site.pt, 16, maxIter, SITES.budget,
         () => cands.some((r) => r.site === site && atSite(r) && isGood(r) && r.err < tol * 2),   // une seule boucle affichée par lieu
-        `Recherche depuis ${siteLabel(site)}…`, site);
+        site);
     }
   }
   if (ctl.signal.aborted) return;
-  $("#go").disabled = false;
-  progress(null);
+  goPhase("end");
 
-  // 3. Au plus 3 boucles d'ici, puis jusqu'à 3 d'ailleurs si elles sont meilleures
-  const ownList = cands.filter(isOwn);
-  const own = pick(ownList.filter(isGood), 3);
-  // Compléter avec des boucles imparfaites (distance, doublons), jamais avec des boucles trop risquées
-  own.push(...pick(ownList.filter((r) => !isGood(r) && riskOk(r)), 3 - own.length, own));
-  const ref = own.length ? score(own[0]) : Infinity;
-  const elsewhere = cands.filter((r) => !r.site && !isOwn(r) && riskOk(r) && distFrom(origin, r) <= NEARBY.radius);
-  // S'éloigner de 1 km « coûte » 0,1 point ; une bonne boucle passe d'office
-  // devant un départ qui n'en offre aucune.
-  const near = pick(elsewhere.filter((r) => score(r) + distFrom(origin, r) / 10000 < ref ||
-    (isGood(r) && (!own.length || !isGood(own[0])))), 3);
-  // Lieux pratiques : la meilleure boucle de chaque lieu, les mieux équipés d'abord
-  const bySite = new Map();
-  for (const r of cands.filter((r) => atSite(r) && isGood(r)))
-    if (!bySite.has(r.site) || score(r) < score(bySite.get(r.site))) bySite.set(r.site, r);
-  const siteRoutes = [];
-  for (const r of [...bySite.values()].sort((x, y) => (score(x) - x.site.score * 0.15) - (score(y) - y.site.score * 0.15)))
-    if (siteRoutes.length < 3 && [...own, ...siteRoutes].every((c) => jaccard(c.cells, r.cells) < 0.45)) siteRoutes.push(r);
-  const shownNear = siteRoutes.length ? [] : near;
+  const { own, siteRoutes, shownNear } = choose(false);
   own.forEach((r) => { r.group = "own"; });
   siteRoutes.forEach((r) => { r.group = "site"; });
   shownNear.forEach((r) => { r.group = "near"; });
   [...siteRoutes, ...shownNear].forEach((r) => { r.away = distFrom(origin, r); r.dir = compass(origin, r.coords[0]); });
-  routes = [...own, ...siteRoutes, ...shownNear];
+  const chosen = [...own, ...siteRoutes, ...shownNear];
   // Pourquoi un lieu pratique n'a donné aucune boucle : la première raison qui écarte toutes ses boucles
   const siteWhy = (site) => {
     const list = cands.filter((r) => r.site === site && atSite(r) && r.err <= maxErr);
@@ -1151,7 +1230,7 @@ async function generate() {
     return `${n === 1 ? "1 lieu pratique trouvé" : `${n} lieux pratiques trouvés`} (à ${list} km), ` +
       `mais aucune boucle correcte depuis ${n === 1 ? "lui" : "eux"} : ${whys.map((w) => WHY[w]).join(" ; ")}.` +
       // L'évitement change aussi les itinéraires calculés (détours) : il peut être la vraie cause
-      (whys.includes("nuit") ? "" : avoidRisk ? " Sans « Éviter les routes à risque », d'autres boucles peuvent devenir possibles." : "");
+      (whys.includes("nuit") ? "" : avoidRisk ? " Sans « Éviter les routes à risque ou dangereuses », d'autres boucles peuvent devenir possibles." : "");
   };
   siteNote = !wantSites ? "" : !found || (!found.sites.length && !found.ign && !found.osm)
     ? "Lieux pratiques indisponibles : l'IGN et OpenStreetMap ne répondent pas."
@@ -1163,15 +1242,18 @@ async function generate() {
   if (!night) {   // de jour, seules les boucles retenues ont besoin de leurs lampadaires
     lamps = await lampsP;
     if (ctl.signal.aborted) return;
-    if (lamps?.count) routes.forEach((r) => applyLamps(r, lamps));
+    if (lamps?.count) chosen.forEach((r) => applyLamps(r, lamps));
   }
+  clearTimeout(previewTimer);
+  liveEnd();
+  routes = chosen;
   drawSites(found?.sites || []);
 
   if (!routes.length && limited === "zone") return outOfZone();
-  if (!routes.length) return status(limited === "off" ? "BRouter ne répond pas. Ferme l'appli et relance lancer.bat."
+  if (!routes.length) return failed(limited === "off" ? "BRouter ne répond pas. Ferme l'appli et relance lancer.bat."
     : limited
     ? "BRouter limite les requêtes pour le moment. Attends quelques minutes avant de relancer."
-    : "Aucune boucle correcte ici ni dans les environs. Relance, ou déplace le départ.", true);
+    : "Aucune boucle correcte ici ni dans les environs. Relance, ou déplace le départ.");
   const msg = [];
   if (siteNote && !siteRoutes.length) msg.push(siteNote);
   const bestLit = Math.max(0, ...routes.map((r) => (r.litSure + r.litProb) / r.len));
@@ -1179,9 +1261,9 @@ async function generate() {
     "les bourgs proches sont trop petits pour une boucle entièrement éclairée.");
   if (!own.some(isGood)) msg.push("Pas de bonne boucle depuis ton départ" + (shownNear.length || siteRoutes.length ? " : regarde les propositions plus bas." : "."));
   if (limited) msg.push(limited === "zone" ? "Bord de la zone installée : résultats partiels." : "BRouter s'est interrompu : résultats partiels.");
-  status(msg.join(" "), msg.length > 0);
   drawRoutes();
   select(own.some(isGood) || own.length === routes.length ? 0 : own.length);
+  if (msg.length && !phone()) failed(msg.join(" ")); else status(msg.join(" "), msg.length > 0);
   lampsTodo = lamps ? null : routes;
   loadMissingLamps();
 }
@@ -1197,6 +1279,7 @@ function loadMissingLamps() {
 }
 /** Passage jour/nuit avec des boucles à l'écran : mêmes boucles, éclairage montré ou caché. */
 function refreshNight() {
+  livePaint();
   if (selected < 0 || !routes[selected]) return;
   const color = colorOf(selected);
   routeLayers.forEach((l, i) => l.setStyle({ color: colorOf(i) }));
@@ -1215,9 +1298,68 @@ function compass(a, b) {
 function clearRoutes() {
   routeLayers.forEach((l) => l.remove()); routeLayers = [];
   kmLayer.clearLayers(); sitesLayer.clearLayers(); riskLayer.clearLayers(); lightLayer.clearLayers(); siteNote = ""; altMarker?.remove(); altMarker = null; hoverDot?.remove(); hoverDot = null;
+  liveEnd();
   routes = []; selected = -1; prof = null;
   $("#results").innerHTML = ""; $("#profileBox").hidden = true;
 }
+
+/* ---------------- Recherche en direct ---------------- */
+// Pendant le calcul, chaque parcours essayé se dessine en gris sur la carte ; ceux qui conviennent prennent leur couleur
+// et remplissent les fiches. Rien n'est calculé exprès : on montre ce que la recherche a déjà en main.
+const liveLayer = L.layerGroup().addTo(map);
+const LIVE_TRIES = 12;                  // parcours gris gardés à l'écran (une recherche backyard en essaie des centaines)
+let liveTries = [], liveFound = [];     // tracés gris ; boucles retenues pour l'instant : { r, line }
+
+function liveLine(r, className, weight) {
+  const line = L.polyline(r.coords.map((c) => [c[0], c[1]]), { className, weight, opacity: .85, interactive: false }).addTo(liveLayer);
+  line.getElement()?.setAttribute("pathLength", 1);   // le tracé progressif se règle ainsi en CSS, quelle que soit la longueur
+  return line;
+}
+function liveFrame(origin, reach) { fitView(L.latLng(origin).toBounds(2 * reach)); }
+function liveStart(origin, reach) {
+  const go = $("#go"); go.disabled = true; go.textContent = "Recherche en cours…";
+  setSheet("mid");   // téléphone : la carte et les fiches visibles ensemble
+  map.invalidateSize();
+  liveFrame(origin, reach);
+  $("#results").innerHTML = `<p class="live" role="status"></p><div id="liveCards"></div>`;
+  liveShow([], "On explore les rues autour de ton départ…");
+  $("#results").scrollIntoView({ block: phone() ? "start" : "nearest", behavior: "smooth" });
+}
+function liveTry(r) {
+  liveTries.push(liveLine(r, "try", 3));
+  if (liveTries.length > LIVE_TRIES) liveTries.shift().remove();
+  liveFound.forEach((x) => x.line.bringToFront());
+}
+function liveShow(found, text) {
+  const el = $("#results .live");
+  if (!el) return;
+  if (el.textContent !== text) el.textContent = text;
+  if ($("#liveCards").childElementCount && found.length === liveFound.length && found.every((r, i) => r === liveFound[i].r)) return;
+  const old = new Map(liveFound.map((x) => [x.r, x.line]));
+  liveFound = found.map((r) => ({ r, line: old.get(r) || liveLine(r, "found", 5) }));
+  for (const [r, line] of old) if (!found.includes(r)) line.remove();
+  livePaint();
+}
+/** Couleurs et fiches des boucles retenues pour l'instant (aussi au passage jour/nuit). */
+function livePaint() {
+  const box = $("#liveCards");
+  if (!box) return;
+  liveFound.forEach((x, i) => { x.line.setStyle({ color: colorOf(i) }); x.line.bringToFront(); });
+  box.innerHTML = Array.from({ length: Math.max(3, liveFound.length) }, (_, i) => {
+    const r = liveFound[i]?.r, digits = r?.backyard ? 2 : 1;
+    const km = r && (r.len / 1000).toLocaleString("fr-FR", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+    return `<div class="card ghost ${r ? "" : "empty"}" style="--c:${colorOf(i)};--ci:${inkOf(i)}"><span class="tag">${"ABCDEF"[i]}</span>` +
+      (r ? `<span class="t">${km}<small>km</small></span><span class="s">${Math.round(r.asc)} m D+ · note à la fin de la recherche</span>`
+        : `<span class="t"></span><span class="s">${i === liveFound.length ? "On cherche…" : "En attente"}</span>`) + `</div>`;
+  }).join("");
+}
+function liveEnd() {
+  liveLayer.clearLayers(); liveTries = []; liveFound = [];
+  if ($("#liveCards")) $("#results").innerHTML = "";
+  if (start) { const go = $("#go"); go.disabled = false; go.textContent = "Générer 3 boucles"; }
+}
+/** Message de fin de recherche, ramené à l'écran : le panneau a défilé jusqu'aux fiches. */
+function failed(msg) { status(msg, true); $("#status").scrollIntoView({ block: "nearest" }); }
 
 /* ---------------- Affichage ---------------- */
 function drawSites(sites) {
@@ -1235,15 +1377,17 @@ function drawRoutes() {
     return l;
   });
 }
+/** Cadre la carte sur une zone ; sur téléphone, dans la partie visible au-dessus du panneau. */
+function fitView(bounds) {
+  map.fitBounds(bounds, phone() ? { paddingTopLeft: [24, 24], paddingBottomRight: [24, shiftH + 24] } : { padding: [30, 30] });
+}
 function select(i) {
   selected = i;
   routeLayers.forEach((l, j) => l.setStyle(j === i ? { weight: 6, opacity: 1 } : { weight: 4, opacity: .7 }));
   routeLayers[i].bringToFront();
   map.invalidateSize();
-  if (phone()) {   // la boucle s'affiche au-dessus du panneau
-    if (sheetState === "mini") setSheet("mid");
-    map.fitBounds(routeLayers[i].getBounds().extend(start), { paddingTopLeft: [24, 24], paddingBottomRight: [24, shiftH + 24] });
-  } else map.fitBounds(routeLayers[i].getBounds().extend(start), { padding: [30, 30] });
+  if (phone() && sheetState === "mini") setSheet("mid");
+  fitView(routeLayers[i].getBounds().extend(start));
   drawKm(routes[i], colorOf(i));
   drawRisk(routes[i]);
   drawLight(routes[i]);
@@ -1456,7 +1600,7 @@ $("#results").addEventListener("click", (e) => {
     delete keep.away; keep.group = "own"; routes = [keep]; drawRoutes(); select(0);
     return;
   }
-  const c = e.target.closest(".card"); if (c) select(+c.dataset.i); });
+  const c = e.target.closest(".card[data-i]"); if (c) select(+c.dataset.i); });
 
 /* ---------------- Profil altimétrique ---------------- */
 let prof = null;
@@ -1707,7 +1851,7 @@ $("#mineList").addEventListener("click", (e) => {
     if (name?.trim()) { it.name = name.trim(); store.set("favs", favs); renderMine(); }
     return;
   }
-  if (abortCtl) abortCtl.abort();
+  if (abortCtl) { abortCtl.abort(); liveEnd(); }
   showLoop(it, { group: "saved", savedName: it.name || it.label, label: it.label, entryId: it.id });
 });
 $("#fav").addEventListener("click", () => { const r = routes[selected]; if (r) toggleFav(r); });
@@ -1788,11 +1932,6 @@ if ("serviceWorker" in navigator && isSecureContext) navigator.serviceWorker.reg
 
 /* ---------------- Utilitaires ---------------- */
 function status(msg, err = false) { const s = $("#status"); s.textContent = msg; s.classList.toggle("err", err); }
-function progress(p) {
-  const bar = document.querySelector(".bar");
-  bar.hidden = p == null;
-  if (p != null) bar.firstElementChild.style.width = `${Math.round(p * 100)}%`;
-}
 function escapeHtml(s) { return s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
 
 $("#sign").textContent = `© ${new Date().getFullYear()} Arnaud Duthoit`;
@@ -1801,7 +1940,8 @@ $("#sign").textContent = `© ${new Date().getFullYear()} Arnaud Duthoit`;
 const f = store.get("form");
 if (f) {
   distEl.value = f.dist || 10; $("#dplus").value = f.dplus || "";
-  Object.assign(paces, f.paces || (f.pace ? { libre: f.pace } : {}));   // ancienne allure unique = mode Libre
+  const saved = f.paces || { libre: f.pace };   // ancienne allure unique = mode Libre
+  for (const m in paces) paces[m] = normPace(saved[m]) || paces[m];   // saisies d'avant le format imposé comprises
   setMode(f.mode);
   $("#sites").checked = f.sites !== false;
   $("#safe").checked = f.safe !== false;

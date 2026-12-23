@@ -26,6 +26,7 @@ Zone couverte : de Lyon à Lille, Paris compris (0 à 5° Est, 45 à 55° Nord).
 - **Départs proches** : si le départ choisi ne donne pas de bonne boucle, l'appli en cherche dans un rayon de 2 km.
 - **Note d'adéquation** : chaque boucle proposée a une note sur 100 (verte dès 85, orange de 65 à 84, rouge en dessous) selon qu'elle colle
   à la demande (distance, D+ visé, terrain, routes à risque, éclairage, doublons), avec les écarts notables en clair.
+- **Recherche en direct** : les parcours essayés se dessinent sur la carte, et les trois fiches se remplissent dès qu'une boucle convient.
 - **Mes boucles** : favoris (renommables) et historique des boucles choisies, rouverts sans recalcul.
 - **Sur téléphone** : appli installable sur l'écran d'accueil, carte plein écran avec un panneau qui glisse depuis le bas,
   GPX envoyé par le partage du téléphone (Garmin Connect, Strava…) et lien qui rouvre une boucle telle quelle.

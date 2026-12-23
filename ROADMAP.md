@@ -27,7 +27,7 @@ note = type de route (nationale 3, D secondaire 2, D tertiaire 1,5, petite route
 Trottoir, bas-côté ou limite à 30 km/h connus : aucun risque. Note ≥ 3 : dangereuse ; ≥ 2 : à risque.
 
 - Profils : surcoût de 4 (à risque) et 15 (dangereuse), coupable par `profile:avoid_risk=0`.
-- Appli : case « Éviter les routes à risque » ; une boucle dont plus de 20 % du parcours est à risque
+- Appli : case « Éviter les routes à risque ou dangereuses » ; une boucle dont plus de 20 % du parcours est à risque
   (dangereux comptés triple) n'est pas proposée ; mètres à risque affichés et tracés en rouge sur la carte.
 
 Reste à faire :
