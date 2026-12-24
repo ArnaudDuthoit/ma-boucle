@@ -59,6 +59,23 @@ class Limites(unittest.TestCase):
         lim.release("a")
         self.assertTrue(lim.acquire("c"))
 
+    def test_la_place_libre_va_au_moins_servi(self):
+        lim = serveur.Limiter(per_ip=4, total=2, wait=1)
+        self.assertTrue(lim.acquire("a") and lim.acquire("a"))
+        got = {}
+        ask = lambda ip: threading.Thread(target=lambda: got.setdefault(ip, lim.acquire(ip)))
+        threads = [ask("a"), ask("nouveau")]   # « a » demande le premier
+        for t in threads:
+            t.start()
+            time.sleep(0.1)
+        lim.release("a")
+        threads[1].join(0.5)
+        self.assertIs(got.get("nouveau"), True)
+        self.assertNotIn("a", got)
+        lim.release("nouveau")
+        threads[0].join()
+        self.assertIs(got["a"], True)
+
     def test_adresse_du_visiteur(self):
         with mock.patch.object(serveur, "PROXY", True):
             self.assertEqual(serveur.visitor("172.18.0.2", "1.1.1.1, 8.8.8.8"), "8.8.8.8")   # la première est inventée
@@ -82,6 +99,15 @@ class Serveur(unittest.TestCase):
     def test_page_servie(self):
         for path in ("/", "/index.html", "/sw.js", "/manifest.webmanifest", "/icons/appli-192.png"):
             self.assertEqual(self.ask(path)[0], 200, path)
+
+    def test_en_tetes_de_protection(self):
+        c = http.client.HTTPConnection("127.0.0.1", self.web.server_port, timeout=5)
+        c.request("GET", "/")
+        r = c.getresponse()
+        r.read()
+        self.assertEqual(r.getheader("X-Content-Type-Options"), "nosniff")
+        self.assertIn("frame-ancestors 'self'", r.getheader("Content-Security-Policy"))
+        self.assertEqual(r.getheader("Server"), "MaBoucle ")
 
     def test_code_jamais_servi(self):
         for path in ("/serveur.py", "/index.html/../serveur.py", "/index.html/%2e%2e/profils/", "/profils/",

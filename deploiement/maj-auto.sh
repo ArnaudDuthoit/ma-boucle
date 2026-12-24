@@ -16,13 +16,17 @@ if ! git -C "$CODE" fetch -q origin main 2>>"$LOG"; then
 fi
 AVANT=$(git -C "$CODE" rev-parse HEAD)
 APRES=$(git -C "$CODE" rev-parse origin/main)
-[ "$AVANT" = "$APRES" ] && exit 0
+# Dernier commit réellement mis en ligne : après un échec de construction, on réessaie à l'heure suivante
+FAIT=$(cat /root/ma-boucle/.deploye 2>/dev/null || echo "$AVANT")
+[ "$FAIT" = "$APRES" ] && exit 0
+[ -f /root/ma-boucle/.deploye ] || echo "$AVANT" > /root/ma-boucle/.deploye
 
-log "Nouveau code : ${AVANT%${AVANT#???????}} -> ${APRES%${APRES#???????}}"
+log "Nouveau code : ${FAIT%${FAIT#???????}} -> ${APRES%${APRES#???????}}"
 if ! git -C "$CODE" merge -q --ff-only origin/main >>"$LOG" 2>&1; then
   log "ÉCHEC git merge (modifs locales ?) : rien n'est redéployé"; exit 1
 fi
 if (cd /root && docker compose up -d --build ma-boucle) >>"$LOG" 2>&1; then
+  echo "$APRES" > /root/ma-boucle/.deploye
   log "OK : ma-boucle reconstruit et relancé"
 else
   log "ÉCHEC docker compose : voir ci-dessus"; exit 1

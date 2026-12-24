@@ -3,7 +3,7 @@
  * La page et ses fichiers passent par le réseau d'abord (toujours la dernière version), le cache ne sert qu'en secours.
  * Le calcul (/brouter), les lieux (/lieux), la recherche et les fonds de carte ne sont jamais mis en cache.
  */
-const CACHE = "ma-boucle-v3";
+const CACHE = "ma-boucle-v4";
 const SHELL = ["/", "/manifest.webmanifest", "/icons/appli-192.png",
   "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css",
   "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"];

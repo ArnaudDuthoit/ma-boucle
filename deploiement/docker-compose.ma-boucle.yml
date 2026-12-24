@@ -8,6 +8,8 @@ services:
     restart: unless-stopped
     mem_limit: 700m                       # BRouter limité à 384 Mo de tas (BROUTER_MEM)
     cpus: 1.0                             # un cœur au plus : un afflux de calculs ne ralentit pas les autres sites
+    cap_drop: [ALL]                       # l'appli n'a besoin d'aucun droit système
+    security_opt: [no-new-privileges:true]
     volumes:
       - /root/ma-boucle/segments4:/data/segments4:ro
       - /root/ma-boucle/lieux.json:/data/lieux.json:ro
