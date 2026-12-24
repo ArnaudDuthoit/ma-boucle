@@ -1,8 +1,11 @@
 """Protections de serveur.py (sans BRouter ni cartes) : python -m unittest discover tests"""
 import functools
 import http.client
+import json
 import pathlib
+import random
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -97,6 +100,32 @@ class Serveur(unittest.TestCase):
         with mock.patch.object(serveur, "limiter", serveur.Limiter(per_ip=1, total=1, wait=0.1)), \
              mock.patch.object(serveur.Handler, "ask_brouter", staticmethod(lambda q: (200, "application/json", b"{}"))):
             self.assertEqual([self.ask("/brouter?" + OK)[0] for _ in range(3)], [200] * 3)
+
+    def test_lieux_en_file_d_attente(self):
+        path = "/lieux?bbox=49.9,3.9,50.1,4.1&types=lamp"
+        lim = serveur.Limiter(per_ip=1, total=2, wait=0.1)
+        with mock.patch.object(serveur, "lieux", lambda: {"date": "", "lamps": [[50, 4]], "pois": []}), \
+             mock.patch.object(serveur, "lieux_limiter", lim):
+            self.assertEqual([self.ask(path)[0] for _ in range(3)], [200] * 3)   # la place est rendue
+            lim.acquire("127.0.0.1")
+            self.assertEqual(self.ask(path)[0], 503)
+            self.assertEqual(self.ask("/")[0], 200)
+
+    def test_lieux_de_la_zone(self):   # même résultat qu'en parcourant tout le fichier, bords compris
+        rnd = random.Random(1)
+        pt = lambda: [round(50 + rnd.random() / 2, 2), round(3 + rnd.random() / 2, 2)]
+        lamps, pois = [pt() for _ in range(2000)], [{"k": rnd.choice(["parking", "toilets"]), "p": pt()} for _ in range(2000)]
+        with tempfile.TemporaryDirectory() as d:
+            path = pathlib.Path(d) / "lieux.json"
+            path.write_text(json.dumps({"date": "x", "lamps": lamps, "pois": pois}), encoding="utf-8")
+            with mock.patch.object(serveur, "LIEUX", path), mock.patch.dict(serveur._lieux, mtime=None, data=None):
+                code, body = self.ask("/lieux?bbox=50.1,3.1,50.25,3.3&types=lamp,toilets")
+        inside = lambda p: 50.1 <= p[0] <= 50.25 and 3.1 <= p[1] <= 3.3
+        got = json.loads(body)
+        self.assertEqual(code, 200)
+        self.assertCountEqual(got["lamps"], [p for p in lamps if inside(p)])
+        self.assertCountEqual(got["pois"], [p for p in pois if p["k"] == "toilets" and inside(p["p"])])
+        self.assertTrue(got["lamps"] and got["pois"])
 
     def test_zone_de_lieux_limitee(self):
         with mock.patch.object(serveur, "lieux", lambda: {"date": "", "lamps": [[50, 4]], "pois": []}):

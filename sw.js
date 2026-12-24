@@ -3,7 +3,7 @@
  * La page et ses fichiers passent par le réseau d'abord (toujours la dernière version), le cache ne sert qu'en secours.
  * Le calcul (/brouter), les lieux (/lieux), la recherche et les fonds de carte ne sont jamais mis en cache.
  */
-const CACHE = "ma-boucle-v2";
+const CACHE = "ma-boucle-v3";
 const SHELL = ["/", "/manifest.webmanifest", "/icons/appli-192.png",
   "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css",
   "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"];
@@ -32,9 +32,10 @@ self.addEventListener("fetch", (e) => {
     return;
   }
   if (url.origin !== location.origin) return;
-  const shell = req.mode === "navigate" || url.pathname === "/manifest.webmanifest" || url.pathname.startsWith("/icons/");
+  const page = req.mode === "navigate" && (url.pathname === "/" || url.pathname === "/index.html");   // la page, pas /lieux ouvert à la main
+  const shell = page || url.pathname === "/manifest.webmanifest" || url.pathname.startsWith("/icons/");
   if (!shell) return;   // /brouter, /lieux : toujours le réseau
-  const key = req.mode === "navigate" ? "/" : req;   // un lien partagé (/#b=…) ouvre la même page
+  const key = page ? "/" : req;   // un lien partagé (/#b=…) ouvre la même page
   e.respondWith(fetch(req).then((res) => {
     if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(key, copy)); }
     return res;
