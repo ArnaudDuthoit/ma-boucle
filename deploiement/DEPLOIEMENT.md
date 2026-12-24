@@ -108,6 +108,9 @@ Dans `serveur.py`, donc livrées par la mise à jour automatique :
 cd /root && docker compose config --quiet && docker compose up -d ma-boucle
 docker inspect -f '{{.HostConfig.NanoCpus}}' ma-boucle      # 1000000000 = un cœur
 ```
+Le conteneur n'a aucun droit système (`cap_drop: [ALL]`, `no-new-privileges:true`, sous `cpus:` dans le bloc du
+service). Sur un VPS déjà installé, les ajouter à la main dans `/root/docker-compose.yml`, comme `cpus:`.
+
 Avant d'ouvrir au public, vérifier que l'adresse des visiteurs arrive bien jusqu'à l'appli (sinon ils partagent tous
 le même quota). Faire une recherche depuis un téléphone **en 4G**, puis :
 ```bash
@@ -133,6 +136,8 @@ docker logs ma-boucle 2>&1 | grep "adresse interne"      # rien = tout va bien
     réécrit en place (même inode) car il est monté seul dans le conteneur ; le site le relit sans redémarrer ;
   - retélécharge les cartes `segments4/*.rd5` seulement si brouter.de en a de plus récentes, puis redémarre
     `ma-boucle` (une vingtaine de secondes de coupure, la nuit).
+  - reconstruit enfin l'image de zéro (`build --pull --no-cache`) pour recevoir les correctifs de sécurité de
+    Java, Python et du système, puis relance `ma-boucle` (quelques secondes de coupure).
   Lancement à la main : `/root/ma-boucle/maj-donnees.sh` (environ 3 min, ~450 Mo téléchargés si tout a changé).
   Journal : lignes `[données]` de `/root/ma-boucle/maj.log`.
   Les scripts sont copiés hors du dépôt : après une modification de `maj-auto.sh`, `maj-donnees.sh` ou

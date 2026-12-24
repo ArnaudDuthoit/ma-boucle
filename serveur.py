@@ -38,6 +38,7 @@ BROUTER_MEM = os.environ.get("BROUTER_MEM", "512m")
 PROXY = os.environ.get("MA_BOUCLE_PROXY", "") == "1"
 LIEUX = DATA / "lieux.json"   # produit par lieux.py à partir d'un extrait OpenStreetMap régional
 _lieux = {"mtime": None, "data": None}
+_lieux_lock = threading.Lock()   # une seule relecture à la fois, même si cent demandes arrivent ensemble
 LAMP_LAT, POI_LAT = (lambda p: p[0]), (lambda p: p["p"][0])
 
 
@@ -53,13 +54,15 @@ def lieux():
     except OSError:
         return None
     if _lieux["mtime"] != m:
-        try:
-            data = json.loads(LIEUX.read_text(encoding="utf-8"))
-        except (OSError, ValueError):   # fichier en cours de réécriture (mise à jour mensuelle) : on garde l'ancien
-            return _lieux["data"]
-        data["lamps"].sort(key=LAMP_LAT)   # rangés par latitude : une zone se trouve sans tout parcourir
-        data["pois"].sort(key=POI_LAT)
-        _lieux.update(mtime=m, data=data)
+        with _lieux_lock:
+            if _lieux["mtime"] != m:   # relu entre-temps par la demande précédente
+                try:
+                    data = json.loads(LIEUX.read_text(encoding="utf-8"))
+                except (OSError, ValueError):   # en cours de réécriture (mise à jour mensuelle) : on garde l'ancien
+                    return _lieux["data"]
+                data["lamps"].sort(key=LAMP_LAT)   # rangés par latitude : une zone se trouve sans tout parcourir
+                data["pois"].sort(key=POI_LAT)
+                _lieux.update(mtime=m, data=data)
     return _lieux["data"]
 
 
@@ -108,6 +111,8 @@ class Limiter:
 
     - Calculs simultanés : `per_ip` par visiteur (la page en lance 4), `total` en tout. BRouter en accepte 8 et
       interrompt le plus ancien au-delà : on reste en dessous, les suivants attendent leur tour.
+      Une place libérée va d'abord au visiteur qui en occupe le moins : un nouveau venu ne reste pas derrière
+      ceux qui en tiennent déjà plusieurs.
     - Quota : `burst` demandes d'avance par visiteur, puis `rate` par seconde. Une recherche en fait au pire
       environ 750, la plupart bien moins : l'usage normal ne l'atteint pas, un robot si.
     """
@@ -134,7 +139,10 @@ class Limiter:
 
     def acquire(self, ip):
         """Attend une place de calcul ; False si aucune ne se libère à temps ou si le visiteur en attend déjà trop."""
-        free = lambda: self.running.get(ip, 0) < self.per_ip and sum(self.running.values()) < self.total
+        def free():
+            mine = self.running.get(ip, 0)
+            return (mine < self.per_ip and sum(self.running.values()) < self.total
+                    and all(mine <= self.running.get(other, 0) for other in self.waiting))
         with self.cond:
             if self.waiting.get(ip, 0) >= self.queue:
                 return False
@@ -143,6 +151,7 @@ class Limiter:
             self.waiting[ip] -= 1
             if not self.waiting[ip]:
                 del self.waiting[ip]
+            self.cond.notify_all()   # la file a changé : un autre a peut-être maintenant son tour
             if not ok:
                 return False
             self.running[ip] = self.running.get(ip, 0) + 1
@@ -215,9 +224,15 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map,
                       ".webmanifest": "application/manifest+json", ".js": "text/javascript"}
     timeout = 20   # secondes : une connexion qui n'envoie rien est fermée
+    server_version, sys_version = "MaBoucle", ""   # ne pas annoncer les versions installées
 
     def end_headers(self):
         self.send_header("Cache-Control", "no-cache")   # toujours la dernière version de la page
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "SAMEORIGIN")   # pas d'affichage dans le cadre d'un autre site
+        self.send_header("Content-Security-Policy", "frame-ancestors 'self'; object-src 'none'; base-uri 'self'")
+        if PROXY:   # en ligne, derrière Traefik : toujours en HTTPS
+            self.send_header("Strict-Transport-Security", "max-age=31536000")
         super().end_headers()
 
     def log_message(self, *args):
@@ -333,6 +348,7 @@ def main():
         shutil.copy(brf, jar.parent / "profiles2" / brf.name)
     web = Server((HOST, PORT), functools.partial(Handler, directory=str(ROOT)))
     (DATA / "custom").mkdir(exist_ok=True)
+    lieux()   # lu dès le démarrage, pas à la première demande
     proc = subprocess.Popen(
         [java, f"-Xmx{BROUTER_MEM}", "-DmaxRunningTime=8", "-cp", str(jar), "btools.server.RouteServer",
          str(DATA / "segments4"), str(jar.parent / "profiles2"), str(DATA / "custom"),

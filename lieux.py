@@ -47,7 +47,7 @@ class Collector(osmium.SimpleHandler):
             return
         cap = tags.get("capacity", "")
         self.pois.append({"k": k, "p": [round(lat, 6), round(lon, 6)], "n": tags.get("name") or None,
-                          "c": int(cap) if cap.isdigit() else None, "f": tags.get("fee") == "yes",
+                          "c": int(cap) if cap.isdecimal() and len(cap) < 7 else None, "f": tags.get("fee") == "yes",
                           "a": round(area)})
 
     def node(self, n):

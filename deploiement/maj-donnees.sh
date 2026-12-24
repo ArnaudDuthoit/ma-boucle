@@ -4,6 +4,8 @@
 #      empreinte MD5 vérifiée, contrôlé avant de remplacer l'ancien. Le site le relit tout seul : pas de coupure.
 #   2. cartes BRouter (segments4/*.rd5), seulement si brouter.de en a de plus récentes. ma-boucle redémarre
 #      alors pour les relire (une vingtaine de secondes, la nuit).
+#   3. image du conteneur, reconstruite de zéro : sans cela, Docker réutilise son cache et Java, Python et le
+#      système ne reçoivent jamais leurs correctifs de sécurité.
 # Usage : maj-donnees.sh [région Geofabrik]   (par défaut nord-pas-de-calais)
 # Journal : /root/ma-boucle/maj.log (le même que pour le code)
 set -u
@@ -69,6 +71,20 @@ if [ -n "$CHANGE" ]; then
   else log "ÉCHEC redémarrage de ma-boucle après mise à jour de :$CHANGE"; fi
 else
   log "Cartes déjà à jour"
+fi
+
+# ---------- 3. Correctifs de sécurité du conteneur ----------
+# Le même verrou que maj-auto.sh : les deux ne construisent pas en même temps
+exec 8>"$BASE/.maj.lock"
+flock -w 900 8 || { log "ÉCHEC : mise à jour du code toujours en cours, image non reconstruite"; exit 1; }
+ANCIENNE=$(docker inspect -f '{{.Image}}' ma-boucle 2>/dev/null)
+if (cd /root && docker compose build --pull --no-cache ma-boucle && docker compose up -d ma-boucle) >>"$LOG" 2>&1; then
+  log "OK image reconstruite avec les derniers correctifs"
+  # Libère le disque : l'image remplacée (et elle seule), puis le cache de construction de plus de 30 jours
+  [ -n "$ANCIENNE" ] && [ "$ANCIENNE" != "$(docker inspect -f '{{.Image}}' ma-boucle)" ] && docker rmi "$ANCIENNE" >/dev/null 2>&1
+  docker builder prune -f --filter until=720h >/dev/null 2>&1
+else
+  log "ÉCHEC reconstruction de l'image : l'ancienne reste en service"
 fi
 
 tail -n 1000 "$LOG" > "$LOG.tmp" && mv "$LOG.tmp" "$LOG"
