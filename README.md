@@ -75,7 +75,7 @@ Prochaines améliorations : voir [ROADMAP.md](ROADMAP.md).
 
 ## Installation (Windows)
 
-Prérequis : Python 3.
+Prérequis : Python 3.10 ou plus récent.
 
 1. Double-clic sur `installer.bat`. Il télécharge dans `brouter/` (environ 270 Mo) :
    Java 21 portable (Adoptium), BRouter 1.7.10 et les cartes `E0_N45` et `E0_N50`

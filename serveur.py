@@ -9,6 +9,7 @@ vers BRouter, qui n'écoute que sur 127.0.0.1. C'est ce qui permet de l'utiliser
 Le relais n'accepte que les demandes que la page sait faire (clean_query) et, en ligne, limite les calculs
 de chaque visiteur (Limiter) : l'outil peut être ouvert au public sans qu'un seul visiteur occupe tout le serveur.
 """
+import bisect
 import functools
 import http.server
 import ipaddress
@@ -37,6 +38,12 @@ BROUTER_MEM = os.environ.get("BROUTER_MEM", "512m")
 PROXY = os.environ.get("MA_BOUCLE_PROXY", "") == "1"
 LIEUX = DATA / "lieux.json"   # produit par lieux.py à partir d'un extrait OpenStreetMap régional
 _lieux = {"mtime": None, "data": None}
+LAMP_LAT, POI_LAT = (lambda p: p[0]), (lambda p: p["p"][0])
+
+
+def band(items, lat, south, north):
+    """Les éléments (rangés par latitude) situés entre deux latitudes."""
+    return items[bisect.bisect_left(items, south, key=lat):bisect.bisect_right(items, north, key=lat)]
 
 
 def lieux():
@@ -50,6 +57,8 @@ def lieux():
             data = json.loads(LIEUX.read_text(encoding="utf-8"))
         except (OSError, ValueError):   # fichier en cours de réécriture (mise à jour mensuelle) : on garde l'ancien
             return _lieux["data"]
+        data["lamps"].sort(key=LAMP_LAT)   # rangés par latitude : une zone se trouve sans tout parcourir
+        data["pois"].sort(key=POI_LAT)
         _lieux.update(mtime=m, data=data)
     return _lieux["data"]
 
@@ -58,7 +67,7 @@ def lieux():
 PROFILES = {"course-route", "course-mixte", "course-trail"}
 MAX_POINTS = 6            # la page en envoie 4 ou 5
 MAX_KM = 100              # longueur à vol d'oiseau de point en point ; la page s'arrête à des boucles de 42 km
-MAX_BBOX = (0.5, 0.8)     # degrés (latitude, longitude) pour /lieux ; la page demande au plus 16 km de côté
+MAX_BBOX = (0.25, 0.35)   # degrés (latitude, longitude) pour /lieux ; la page demande au plus 16 km de côté
 
 
 def km_between(a, b):
@@ -148,6 +157,9 @@ class Limiter:
 
 
 limiter = Limiter(quota=PROXY)
+# /lieux a sa propre file, pour ne pas prendre les places des calculs.
+# L'attente reste sous les 4 s au bout desquelles la page abandonne ; le quota, lui, est décompté par `limiter`.
+lieux_limiter = Limiter(per_ip=1, total=2, wait=3, queue=4, quota=False)
 
 
 _warned = []   # avertissement donné une seule fois
@@ -244,7 +256,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             ip = visitor(self.client_address[0], self.headers.get("X-Forwarded-For"))
             if not limiter.spend(ip):   # 429 : la page arrête sa recherche et le dit au visiteur
                 return self.send_text(429, "Trop de demandes : reessaie dans quelques minutes")
-            return self.relay_brouter(url.query, ip) if url.path == "/brouter" else self.serve_lieux(url.query)
+            return self.relay_brouter(url.query, ip) if url.path == "/brouter" else self.serve_lieux(url.query, ip)
         if self.public_path(url.path):
             super().do_GET()
 
@@ -275,7 +287,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         except OSError:
             return 502, "text/plain; charset=utf-8", b"BRouter ne repond pas"
 
-    def serve_lieux(self, query):
+    def serve_lieux(self, query, ip):
         # /lieux?bbox=sud,ouest,nord,est&types=lamp,toilets,... : lieux de la zone, au format JSON
         data = lieux()
         if data is None:
@@ -291,12 +303,17 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.send_error(400, "zone trop grande")
             return
         types = set(q.get("types", ["lamp,toilets,drinking_water,shelter,picnic,parking"])[0].split(","))
-        inside = lambda p: s <= p[0] <= n and w <= p[1] <= e
-        self.send_json(200, json.dumps({
-            "date": data.get("date"),
-            "lamps": [p for p in data["lamps"] if inside(p)] if "lamp" in types else [],
-            "pois": [p for p in data["pois"] if p["k"] in types and inside(p["p"])],
-        }, separators=(",", ":")).encode("utf-8"))
+        if not lieux_limiter.acquire(ip):   # 503 : la page se rabat sur Overpass
+            return self.send_text(503, "Serveur occupe")
+        try:
+            body = json.dumps({
+                "date": data.get("date"),
+                "lamps": [p for p in band(data["lamps"], LAMP_LAT, s, n) if w <= p[1] <= e] if "lamp" in types else [],
+                "pois": [p for p in band(data["pois"], POI_LAT, s, n) if p["k"] in types and w <= p["p"][1] <= e],
+            }, separators=(",", ":")).encode("utf-8")
+        finally:
+            lieux_limiter.release(ip)
+        self.send_json(200, body)
 
 
 def find_java():

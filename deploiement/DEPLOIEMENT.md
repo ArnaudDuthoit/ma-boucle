@@ -99,6 +99,7 @@ Dans `serveur.py`, donc livrées par la mise à jour automatique :
 - **par visiteur** : 4 calculs à la fois, 1 500 demandes d'avance puis 5 par seconde (une recherche en fait au pire
   environ 750). Au-delà, la page affiche « BRouter limite les requêtes pour le moment » ;
 - **en tout** : 6 calculs à la fois (BRouter en accepte 8), les suivants attendent leur tour ; 128 connexions au plus ;
+- **lieux** (`/lieux`) : zones de 0,25° × 0,35° au plus, 1 demande à la fois par visiteur et 2 en tout, dans une file à part ;
 - **demandes filtrées** : les 3 profils de course, 2 à 6 points, 100 km à vol d'oiseau au plus.
 
 À la main, une seule fois, sur un VPS déjà installé : ajouter `cpus: 1.0` sous `mem_limit: 700m` du service
