@@ -118,7 +118,7 @@
   .card .s b { color: var(--ink); }
   .site { color: var(--ink); }
   .risk { color: var(--danger); font-weight: 700; }
-  .use { padding: 3px 8px; font-size: 12px; margin-left: 4px; }
+  .use { padding: 3px 8px; font-size: 12px; margin: 3px 0; }
   /* Barre de l'heure (backyard) : course en noir, repos en orange, repères tous les quarts d'heure */
   .hour { grid-column: 2; margin-top: 8px; }
   .hour .track { position: relative; height: 10px; background: var(--accent); display: flex; }
@@ -1393,16 +1393,18 @@ function drawRoutes() {
   });
 }
 /** Cadre la carte sur une zone ; sur téléphone, dans la partie visible au-dessus du panneau. */
-function fitView(bounds) {
-  map.fitBounds(bounds, phone() ? { paddingTopLeft: [24, 24], paddingBottomRight: [24, shiftH + 24] } : { padding: [30, 30] });
+function fitView(bounds, maxZoom) {
+  map.fitBounds(bounds, { maxZoom, ...(phone() ? { paddingTopLeft: [24, 24], paddingBottomRight: [24, shiftH + 24] } : { padding: [30, 30] }) });
 }
-function select(i) {
+/** Choisit une boucle et cadre la carte dessus, ou de près sur son point de départ (toDepart). */
+function select(i, toDepart = false) {
   selected = i;
   routeLayers.forEach((l, j) => l.setStyle(j === i ? { weight: 6, opacity: 1 } : { weight: 4, opacity: .7 }));
   routeLayers[i].bringToFront();
   map.invalidateSize();
-  if (phone() && sheetState === "mini") setSheet("mid");
-  fitView(routeLayers[i].getBounds().extend(start));
+  if (phone() && (sheetState === "mini" || toDepart && sheetState === "full")) setSheet("mid");
+  if (toDepart) fitView(L.latLng(routes[i].coords[0].slice(0, 2)).toBounds(200), 17);
+  else fitView(routeLayers[i].getBounds().extend(start));
   drawKm(routes[i], colorOf(i));
   drawRisk(routes[i]);
   drawLight(routes[i]);
@@ -1602,19 +1604,13 @@ function renderCards() {
     const far = r.tooFar ? `<br><b>Hors tolérance : ${r.len > BACKYARD.dist ? "+" : "−"}${Math.abs(r.len - BACKYARD.dist)} m</b>` : "";
     return `${title}<div class="card ${i === selected ? "on" : ""}" style="--c:${colorOf(i)};--ci:${inkOf(i)}" data-i="${i}">
       <span class="tag">${"ABCDEF"[i]}</span><span class="t">${kmTxt}<small>km</small></span>${fitTxt}
-      <span class="s">${stats}${riskTxt}${litTxt}${gapTxt}${far}${where}${r.away ? `<br>Départ à ${r.away} m (${r.dir}) <button class="use" data-use="${i}">Partir d'ici</button>` : ""}</span>
+      <span class="s">${stats}${riskTxt}${litTxt}${gapTxt}${far}${where}${r.away ? `<br>Départ à ${r.away} m (${r.dir}) <button class="use" data-start="${i}">Voir le point de départ</button>` : ""}</span>
       ${r.backyard ? hourBar(min) : ""}
     </div>`;
   }).join("");
 }
 $("#results").addEventListener("click", (e) => {
-  const u = e.target.closest("[data-use]");
-  if (u) {   // le départ proposé devient le départ : la boucle affichée est conservée
-    const keep = routes[+u.dataset.use], p = keep.coords[0];
-    clearRoutes(); setStart(p[0], p[1], keep.site ? siteLabel(keep.site) : undefined);
-    delete keep.away; keep.group = "own"; routes = [keep]; drawRoutes(); select(0);
-    return;
-  }
+  const b = e.target.closest("[data-start]"); if (b) { select(+b.dataset.start, true); return; }
   const c = e.target.closest(".card[data-i]"); if (c) select(+c.dataset.i); });
 
 /* ---------------- Profil altimétrique ---------------- */
