@@ -392,7 +392,10 @@ const riskLayer = L.layerGroup().addTo(map);
 const lightLayer = L.layerGroup().addTo(map);
 let lampsTodo = null;   // boucles calculées sans fichier local de lampadaires : Overpass sera tenté à l'affichage de nuit
 
-map.on("click", (e) => { const p = e.latlng.wrap(); setStart(p.lat, p.lng); });
+map.on("click", (e) => {
+  if ($("#liveCards")) return;   // recherche en cours : un toucher par mégarde ne doit pas l'annuler
+  const p = e.latlng.wrap(); setStart(p.lat, p.lng);
+});
 
 /** Coordonnées réelles : une valeur aberrante (lien trafiqué) figerait la carte, y compris aux visites suivantes. */
 const validPoint = (lat, lon) => Math.abs(lat) <= 90 && Math.abs(lon) <= 180;   // faux aussi pour nan, inf et absent
