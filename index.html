@@ -94,6 +94,15 @@
   #status { margin-top: 10px; font-size: 13px; color: var(--muted); min-height: 1.4em; }
   #status.err { color: #c8102e; }
   #results { padding-top: 0; scroll-margin-top: 22px; }
+  /* Avertissement de fin de recherche, en tête des résultats */
+  #notice { padding-top: 0; padding-bottom: 0; }
+  .notice { display: grid; grid-template-columns: 20px 1fr; gap: 4px 10px; margin: 4px 0 14px; padding: 12px;
+            background: var(--tint); border-left: 3px solid var(--accent); font-size: 13px; scroll-margin-top: 14px; }
+  .notice .icon { width: 20px; height: 20px; }
+  .notice b { font-size: 14px; }
+  .notice p, .notice .link { grid-column: 2; margin: 0; }
+  .notice.err { border-left-color: var(--danger); }
+  .notice.err .icon, .notice.err b { color: var(--danger); }
   .group { margin: 18px 0 0; padding-top: 8px; border-top: 1px solid var(--rule); font-size: 11px; font-weight: 700;
            text-transform: uppercase; letter-spacing: .08em; }
   .group small { display: block; font-weight: 400; font-size: 12px; color: var(--muted); text-transform: none;
@@ -221,7 +230,7 @@
     input[type=text], input[type=number] { font-size: 16px; }   /* 16 px : iOS ne zoome pas sur le champ */
     .seg button, .check { min-height: 40px; }
     .check { align-items: center; }
-    .card, .group { scroll-margin-top: 30px; }
+    .card, .group, .notice { scroll-margin-top: 30px; }
   }
 </style>
 </head>
@@ -292,6 +301,7 @@
     <ul id="mineList"></ul>
   </section>
 
+  <section id="notice" role="status"></section>
   <section id="results"></section>
 
   <section id="profileBox" hidden>
@@ -402,7 +412,8 @@ const validPoint = (lat, lon) => Math.abs(lat) <= 90 && Math.abs(lon) <= 180;   
 
 function setStart(lat, lon, label) {
   if (!validPoint(lat, lon)) return;
-  if (abortCtl) { abortCtl.abort(); liveEnd(); status(""); }
+  if (abortCtl) { abortCtl.abort(); liveEnd(); }
+  status(""); notice();   // les messages parlaient du départ précédent
   start = [lat, lon];
   if (!startMarker) {
     startMarker = L.marker(start, { draggable: true, title: "Départ" }).addTo(map);
@@ -415,9 +426,8 @@ function setStart(lat, lon, label) {
 }
 /** Départ hors des cartes de calcul installées : on dit pourquoi, et on propose l'exemple. */
 function outOfZone() {
-  status("Ce départ est hors de la zone couverte, qui va de Lyon à Lille (0 à 5° Est, 45 à 55° Nord). ", true);
-  $("#status").insertAdjacentHTML("beforeend", `<button class="link" data-demo>Voir un exemple à Lille</button>`);
-  $("#status").scrollIntoView({ block: "nearest" });
+  notice("Départ hors de la zone couverte", ["La zone va de Lyon à Lille (0 à 5° Est, 45 à 55° Nord)."], true);
+  $(".notice").insertAdjacentHTML("beforeend", `<button class="link" data-demo>Voir un exemple à Lille</button>`);
 }
 
 /* ---------------- Exemple prêt à tester ---------------- */
@@ -1265,20 +1275,20 @@ async function generate() {
   drawSites(found?.sites || []);
 
   if (!routes.length && limited === "zone") return outOfZone();
-  if (!routes.length) return failed(limited === "off" ? "BRouter ne répond pas. Ferme l'appli et relance lancer.bat."
-    : limited
-    ? "BRouter limite les requêtes pour le moment. Attends quelques minutes avant de relancer."
-    : "Aucune boucle correcte ici ni dans les environs. Relance, ou déplace le départ.");
-  const msg = [];
+  if (!routes.length) return notice(...(limited === "off" ? ["BRouter ne répond pas", ["Ferme l'appli et relance lancer.bat."]]
+    : limited ? ["Recherche interrompue", ["BRouter limite les requêtes pour le moment. Attends quelques minutes avant de relancer."]]
+    : ["Aucune boucle correcte", ["Rien ici ni dans les environs. Relance, ou déplace le départ."]]), true);
+  const msg = [], ownOk = own.some(isGood), other = routes[own.length];   // other : la première boucle qui part d'ailleurs
+  if (!ownOk) msg.push(other ? `Regarde plutôt la boucle ${"ABCDEF"[own.length]}, qui part à ${other.away} m (${other.dir}).`
+    : "Voici celles qui s'en approchent le plus.");
   if (siteNote && !siteRoutes.length) msg.push(siteNote);
   const bestLit = Math.max(0, ...routes.map((r) => (r.litSure + r.litProb) / r.len));
   if (night && bestLit < 0.6) msg.push(`De nuit : ${Math.round(bestLit * 100)} % éclairé au mieux, ` +
     "les bourgs proches sont trop petits pour une boucle entièrement éclairée.");
-  if (!own.some(isGood)) msg.push("Pas de bonne boucle depuis ton départ" + (shownNear.length || siteRoutes.length ? " : regarde les propositions plus bas." : "."));
   if (limited) msg.push(limited === "zone" ? "Bord de la zone installée : résultats partiels." : "BRouter s'est interrompu : résultats partiels.");
   drawRoutes();
-  select(own.some(isGood) || own.length === routes.length ? 0 : own.length);
-  if (msg.length && !phone()) failed(msg.join(" ")); else status(msg.join(" "), msg.length > 0);
+  select(ownOk || !other ? 0 : own.length);
+  if (msg.length) notice(ownOk ? "À savoir sur ces résultats" : "Pas de bonne boucle depuis ton départ", msg);
   lampsTodo = lamps ? null : routes;
   loadMissingLamps();
 }
@@ -1315,7 +1325,7 @@ function clearRoutes() {
   kmLayer.clearLayers(); sitesLayer.clearLayers(); riskLayer.clearLayers(); lightLayer.clearLayers(); siteNote = ""; altMarker?.remove(); altMarker = null; hoverDot?.remove(); hoverDot = null;
   liveEnd();
   routes = []; selected = -1; prof = null;
-  $("#results").innerHTML = ""; $("#profileBox").hidden = true;
+  $("#results").innerHTML = ""; $("#profileBox").hidden = true; notice();
 }
 
 /* ---------------- Recherche en direct ---------------- */
@@ -1373,8 +1383,16 @@ function liveEnd() {
   if ($("#liveCards")) $("#results").innerHTML = "";
   if (start) { const go = $("#go"); go.disabled = false; go.textContent = "Générer 3 boucles"; }
 }
-/** Message de fin de recherche, ramené à l'écran : le panneau a défilé jusqu'aux fiches. */
-function failed(msg) { status(msg, true); $("#status").scrollIntoView({ block: "nearest" }); }
+/**
+ * Avertissement de fin de recherche, juste au-dessus des fiches, et amené à l'écran : c'est là que la personne regarde.
+ * Sans argument, il disparaît. Le bouton « Générer » garde sa propre ligne (#status) pour ce qui touche au formulaire.
+ */
+function notice(title, lines = [], err = false) {
+  $("#notice").innerHTML = !title ? "" : `<div class="notice ${err ? "err" : ""}">
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5L22 20.5H2zM12 10v5M12 17v1.5"/></svg>
+    <b>${escapeHtml(title)}</b>${lines.map((l) => `<p>${escapeHtml(l)}</p>`).join("")}</div>`;
+  $(".notice")?.scrollIntoView({ block: "start", behavior: "smooth" });
+}
 
 /* ---------------- Affichage ---------------- */
 function drawSites(sites) {
