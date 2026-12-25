@@ -143,6 +143,9 @@
   #profileBox .ph { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center; margin-bottom: 8px; }
   #profileBox .ph > span:first-child { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; }
   #profileBox .acts { display: flex; }
+  #loopMsg { margin: 0; font-size: 13px; font-weight: 700; scroll-margin-bottom: 12px; }
+  #loopMsg:not(:empty) { margin-bottom: 8px; }
+  #loopMsg.err { color: var(--danger); }
   #profileBox .acts button + button { border-left: 0; }
   #gpx, #share, #fav { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; font-size: 13px; }
   #gpx .icon, #share .icon, #fav .icon { width: 15px; height: 15px; }
@@ -309,6 +312,7 @@
       <button id="fav" title="Garder cette boucle dans les favoris" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg>Favori</button>
       <button id="share" title="Copier ou envoyer un lien vers cette boucle"><svg class="icon" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3.6-3.6a4 4 0 0 0-5.7-5.7L12 6.3M14 10a4 4 0 0 0-5.7 0l-3.6 3.6a4 4 0 0 0 5.7 5.7l1.6-1.6"/></svg>Lien</button>
       <button id="gpx" title="Envoyer la trace à la montre ou à l'appli de course"><svg class="icon" viewBox="0 0 24 24"><path d="M12 3v12M6 10l6 6 6-6M4 21h16"/></svg>GPX</button></span></div>
+    <p id="loopMsg" role="status"></p>
     <svg id="profile"></svg>
   </section>
 
@@ -424,10 +428,12 @@ function setStart(lat, lon, label) {
   store.set("start", { lat, lon, label: label || null });
   $("#demo").hidden = true;
 }
-/** Départ hors des cartes de calcul installées : on dit pourquoi, et on propose l'exemple. */
+/** Départ hors des cartes de calcul installées : on dit pourquoi, et on invite à demander l'ajout de sa zone. */
 function outOfZone() {
-  notice("Départ hors de la zone couverte", ["La zone va de Lyon à Lille (0 à 5° Est, 45 à 55° Nord)."], true);
-  $(".notice").insertAdjacentHTML("beforeend", `<button class="link" data-demo>Voir un exemple à Lille</button>`);
+  notice("Départ hors de la zone couverte", ["Pour l'instant, Ma Boucle va de Lyon à Lille, Paris compris.",
+    "Tu veux courir ici ? Écris-moi, et j'ajouterai ta zone."], true);
+  $(".notice").insertAdjacentHTML("beforeend",
+    `<a class="link" href="https://www.linkedin.com/in/arnaud-duthoit/" target="_blank" rel="noopener">Demander ma zone sur LinkedIn</a>`);
 }
 
 /* ---------------- Exemple prêt à tester ---------------- */
@@ -1417,6 +1423,7 @@ function fitView(bounds, maxZoom) {
 /** Choisit une boucle et cadre la carte dessus, ou de près sur son point de départ (toDepart). */
 function select(i, toDepart = false) {
   selected = i;
+  loopMsg("");
   routeLayers.forEach((l, j) => l.setStyle(j === i ? { weight: 6, opacity: 1 } : { weight: 4, opacity: .7 }));
   routeLayers[i].bringToFront();
   map.invalidateSize();
@@ -1793,8 +1800,8 @@ $("#share").addEventListener("click", async () => {
   if (touchDevice && navigator.share) {
     try { await navigator.share({ title, url }); return; } catch (e) { if (e.name === "AbortError") return; }
   }
-  try { await navigator.clipboard.writeText(url); status("Lien de la boucle copié."); }
-  catch { try { prompt("Lien de la boucle :", url); } catch { status("Copie du lien impossible dans ce navigateur.", true); } }
+  try { await navigator.clipboard.writeText(url); loopMsg("Lien de la boucle copié."); }
+  catch { try { prompt("Lien de la boucle :", url); } catch { loopMsg("Copie du lien impossible dans ce navigateur.", true); } }
 });
 /** Réaffiche une boucle codée (lien partagé, favori, historique) telle quelle, sans recalcul. */
 function showLoop({ b, a, by, n, len }, extra = {}) {
@@ -1841,7 +1848,7 @@ function toggleFav(r) {
   const id = idOf(r), had = favs.some((x) => x.id === id);
   if (had) favs = favs.filter((x) => x.id !== id);
   else {
-    if (favs.length >= FAVS_MAX) return status(`${FAVS_MAX} favoris au plus : supprimes-en un d'abord.`, true);
+    if (favs.length >= FAVS_MAX) return loopMsg(`${FAVS_MAX} favoris au plus : supprimes-en un d'abord.`, true);
     const e = entryOf(r); e.name = e.label; favs = [e, ...favs]; remember(r);
   }
   store.set("favs", favs); renderMine(); renderFavBtn();
@@ -1973,6 +1980,14 @@ if ("serviceWorker" in navigator && isSecureContext) navigator.serviceWorker.reg
 
 /* ---------------- Utilitaires ---------------- */
 function status(msg, err = false) { const s = $("#status"); s.textContent = msg; s.classList.toggle("err", err); }
+/** Réponse des boutons Favori et Lien, juste sous eux ; une confirmation s'efface seule, une erreur reste. */
+let loopMsgTimer = null;
+function loopMsg(msg, err = false) {
+  clearTimeout(loopMsgTimer);
+  const s = $("#loopMsg"); s.textContent = msg; s.classList.toggle("err", err);
+  if (msg) s.scrollIntoView({ block: "nearest", behavior: "smooth" });   // téléphone : les boutons sont souvent au bas du panneau
+  if (msg && !err) loopMsgTimer = setTimeout(() => { s.textContent = ""; }, 5000);
+}
 function escapeHtml(s) { return s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
 
 $("#sign").textContent = `© ${new Date().getFullYear()} Arnaud Duthoit`;
