@@ -118,8 +118,10 @@ docker logs ma-boucle 2>&1 | grep "adresse interne"      # rien = tout va bien
 ```
 
 ## Mettre à jour
-- **Code, automatiquement** : toutes les heures (minute 17), `maj-auto.sh` regarde s'il y a un nouveau commit sur
-  `main` ; si oui, il le récupère et reconstruit **uniquement** `ma-boucle`. Il suffit donc de `git push` depuis le PC.
+- **Code, automatiquement** : chaque minute, `maj-auto.sh` regarde s'il y a un nouveau commit sur
+  `main` ; si oui, il le récupère et reconstruit **uniquement** `ma-boucle`. Une fusion est donc en ligne
+  une à deux minutes après, sans secret ni accès donné à GitHub. Après un échec, le même commit n'est réessayé
+  qu'une heure plus tard (un commit plus récent, tout de suite).
   Journal : `tail -20 /root/ma-boucle/maj.log` (seules les mises à jour et les erreurs y sont notées).
   Installation (déjà faite sur le VPS) :
   ```bash

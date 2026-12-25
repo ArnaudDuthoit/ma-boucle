@@ -1,6 +1,6 @@
-# Ma Boucle : récupère le nouveau code sur GitHub et reconstruit le conteneur ma-boucle s'il y en a (toutes les heures),
+# Ma Boucle : récupère le nouveau code sur GitHub et reconstruit le conteneur ma-boucle s'il y en a (chaque minute),
 # et met à jour les lieux OSM et les cartes BRouter (le 3 de chaque mois, à 4 h 40).
 # Journal : /root/ma-boucle/maj.log
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-17 * * * * root /root/ma-boucle/maj-auto.sh
+* * * * * root /root/ma-boucle/maj-auto.sh
 40 4 3 * * root /root/ma-boucle/maj-donnees.sh
